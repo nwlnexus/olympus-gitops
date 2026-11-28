@@ -245,11 +245,17 @@ workload (`git log -S <claim name>`).
 
 Upstream Trident deletes a volume's record only after the storage driver deletes the volume, and its drivers report
 success when the volume no longer exists (`core/orchestrator_core.go` `deleteVolume`: "If the volume does not exist
-on the backend, the driver will not return an error"). The QNAP driver (`qnap-csi` 1.6.0) does not: it first unmaps
+on the backend, the driver will not return an error"). The QNAP driver at 1.6.0 did not: it first unmaps
 the LUN from its target and fails when the LUN is gone, for example
 `unmap failed, Error : Unmap IscsiTarget fail, Msg : Unmap Lun : 8; IscsiTarget : 9; API returns result : -1; Error Code : -19`
 (`pvc-ff2f8529…`, 2026-11-24), and keeps the record. The QNAP plugin documents no way to retire such a record.
 
 Such a record is harmless (no PV, no node session, no space on the QNAP). Leave it in place and note it on the
-storage issue. When the QNAP plugin is upgraded (1.6.3 is current), retry `tridentctl delete volume`. If it still
-fails, ask QNAP (github.com/qnap-dev/QNAP-CSI-PlugIn issues) for the supported way before touching the record.
+storage issue. The plugin runs `qnap-csi` 1.6.3 since 2026-11-28 (olympus-infra#165, pinned in the
+`qnap-csi-bootstrap` role). On 1.6.3, `tridentctl delete volume` retired all five such records left from the
+2026-11-24 incident without an error, so retry it first. If it fails, ask QNAP
+(github.com/qnap-dev/QNAP-CSI-PlugIn issues) for the supported way before touching the record.
+
+1.6.3 clears every volume's `orphaned` flag when the controller starts ("Orphaned flag cleared on the backend
+update; existence is not checked"), so `orphaned: true` no longer marks these records. To find one, compare
+`tridentctl get volume` with `kubectl get pv`.
