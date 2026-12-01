@@ -1,0 +1,62 @@
+# Network isolation for the CI resolver (nwlnexus/olympus-sdk#809). Enforced by k3s' kube-router (see
+# ../arc/networkpolicy.yaml for the cluster facts and the IPv6 caveat).
+#   ingress  DNS (container port 1053, UDP and TCP) from the pods in arc-runners only. The kubelet's probes come from
+#            the node and are not subject to NetworkPolicy under k3s.
+#   egress   the Kubernetes API server only (the Service watch). No DNS and no internet: even a wrong Corefile
+#            cannot forward a query anywhere.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: ci-dns
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ci-dns
+  namespace: ci-dns
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ci-dns
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: arc-runners
+      ports:
+        - protocol: UDP
+          port: 1053
+        - protocol: TCP
+          port: 1053
+  egress:
+    # API server: the five control-plane endpoints (kube-proxy DNATs 10.43.0.1:443 to them before the policy is
+    # evaluated) plus the service IP. Same list as ../arc/networkpolicy.yaml; keep in step.
+    - to:
+        - ipBlock:
+            cidr: 192.168.253.7/32   # onode-030c31
+        - ipBlock:
+            cidr: 192.168.253.8/32   # onode-0312ce
+        - ipBlock:
+            cidr: 192.168.253.9/32   # onode-0314ac
+        - ipBlock:
+            cidr: 192.168.253.11/32  # onode-0636e4
+        - ipBlock:
+            cidr: 192.168.253.12/32  # onode-062caa
+      ports:
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32       # kubernetes.default Service
+      ports:
+        - protocol: TCP
+          port: 443

@@ -1,0 +1,42 @@
+# CoreDNS configuration of the CI runner resolver (nwlnexus/olympus-sdk#809).
+#
+# NEVER add a `forward`, `hosts`-with-fallthrough-to-upstream, `import` or any other plugin that sends a query
+# elsewhere: the point of this resolver is that no query a CI job makes can leave the cluster.
+# .github/scripts/test-ci-dns.sh (validate workflow) runs this Corefile and fails on a `forward`.
+#
+# - cluster.local: only the Services the runners' network policies let them reach (../arc/networkpolicy.yaml):
+#   the egress proxy (ci-egress), LiteLLM (inference), the OTLP collector (otel), the memory gateway (memory).
+#   A runner that gains a new in-cluster destination needs its namespace added here too. ClusterIP Services
+#   only: `noendpoints` (headless Services are not answered) and `pods disabled`.
+# - everything else, reverse zones included: NXDOMAIN at once, and one log line per query. NXDOMAIN rather than
+#   REFUSED: it is final, so a client fails fast instead of retrying a "temporary" resolver error. Runner pods have
+#   no legitimate public lookup (squid resolves the names it allows), so each line is a tool that resolves
+#   before using the proxy, or an exfiltration attempt:
+#     {k8s_namespace_name="ci-dns"} |= "ci-dns denied"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-dns-config
+  namespace: ci-dns
+data:
+  Corefile: |
+    cluster.local:1053 {
+        errors
+        health :8080 {
+            lameduck 10s
+        }
+        ready :8181
+        kubernetes cluster.local {
+            namespaces ci-egress inference otel memory
+            pods disabled
+            noendpoints
+            ttl 30
+        }
+    }
+    .:1053 {
+        errors
+        log . "ci-dns denied client={remote} type={type} name={name} rcode={rcode}"
+        template ANY ANY {
+            rcode NXDOMAIN
+        }
+    }

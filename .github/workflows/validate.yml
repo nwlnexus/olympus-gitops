@@ -103,6 +103,11 @@ jobs:
             exit 1
           fi
 
+      # The CI runner resolver (olympus-sdk#809): a Corefile CoreDNS rejects would stop every scale set that uses it,
+      # and one that forwards would let DNS queries leave the cluster again. Runs the committed config in the pinned image.
+      - name: Corefile check (ci-dns)
+        run: .github/scripts/test-ci-dns.sh
+
       - name: kustomize build and kubeconform
         run: |
           set -euo pipefail

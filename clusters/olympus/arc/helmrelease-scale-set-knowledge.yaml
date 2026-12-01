@@ -77,7 +77,29 @@ spec:
           # This label is what networkpolicy.yaml (egress-litellm-knowledge) and
           # ../inference/networkpolicy.yaml (ingress 4000) select.
           olympus.io/ci-knowledge: "true"
+          # Resolver switch in networkpolicy.yaml (egress-ci-dns instead of egress-dns); must go with the
+          # dnsPolicy/dnsConfig below, in the same change.
+          olympus.io/ci-dns: cluster-local
       spec:
+        # cluster.local-only resolver (../ci-dns/, olympus-sdk#809, README "Runner DNS"): public names get
+        # NXDOMAIN; the proxy resolves them. Same search list and ndots as ClusterFirst, minus the node's own
+        # search domains, so `litellm.inference.svc` keeps working. single-request-reopen: with several resolver
+        # replicas, glibc's parallel A/AAAA pair on one UDP socket can lose a packet to a conntrack race (5 s stall).
+        dnsPolicy: None
+        dnsConfig:
+          nameservers: ["10.43.0.53"]
+          searches:
+            - arc-runners.svc.cluster.local
+            - svc.cluster.local
+            - cluster.local
+          options:
+            - name: ndots
+              value: "5"
+            - name: timeout
+              value: "2"
+            - name: attempts
+              value: "3"
+            - name: single-request-reopen
         # The runner container does not talk to the Kubernetes API in this mode;
         # the chart's service account ("-no-permission") has no RBAC anyway.
         automountServiceAccountToken: false

@@ -1,0 +1,18 @@
+# cluster.local-only resolver for the CI runners (nwlnexus/olympus-sdk#809). Separate from `arc`, with no dependsOn
+# either way, for the same reason as `ci-egress`: `arc` is the drain switch and the rollback, and must never wait
+# on the resolver.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: ci-dns
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./clusters/olympus/ci-dns
+  prune: true
+  # A broken resolver (pods not Ready) turns this Kustomization not-ready.
+  wait: true
+  timeout: 5m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

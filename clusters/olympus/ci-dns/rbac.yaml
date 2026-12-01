@@ -1,0 +1,31 @@
+# What the CoreDNS `kubernetes` plugin reads with `noendpoints` and `pods disabled` (configmap.yaml):
+# services and namespaces, read-only. It watches cluster-wide whatever its `namespaces` filter says, so a
+# ClusterRole is needed. No pods, no endpointslices, no nodes, no secrets.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-dns
+  namespace: ci-dns
+automountServiceAccountToken: false   # mounted by the Deployment's pods only
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ci-dns
+rules:
+  - apiGroups: [""]
+    resources: ["services", "namespaces"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ci-dns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ci-dns
+subjects:
+  - kind: ServiceAccount
+    name: ci-dns
+    namespace: ci-dns

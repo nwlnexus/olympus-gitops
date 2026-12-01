@@ -1,0 +1,21 @@
+# The runner pods' nameserver. dnsConfig.nameservers takes IPs only, so the ClusterIP is fixed: 10.43.0.53, in the
+# static band of the service CIDR (10.43.0.1-10.43.1.0; used there: .1 kubernetes, .10 kube-dns). Changing it means
+# changing every ../arc/helmrelease-scale-set*.yaml that names it. clusterIP is immutable.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ci-dns
+  namespace: ci-dns
+spec:
+  clusterIP: 10.43.0.53
+  selector:
+    app.kubernetes.io/name: ci-dns
+  ports:
+    - name: dns
+      port: 53
+      targetPort: dns
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: dns-tcp
+      protocol: TCP

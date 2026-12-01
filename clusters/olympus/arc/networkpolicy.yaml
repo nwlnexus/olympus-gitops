@@ -22,7 +22,8 @@
 # harness uses QEMU user-mode networking inside the pod, so the guest's traffic
 # leaves through the pod's own sockets and is subject to exactly these rules;
 # SSH/HTTP to the guest is on 127.0.0.1 inside the pod). Ingress: denied entirely.
-# Egress (olympus-sdk#407 phase 3, all scale sets): DNS via CoreDNS (egress-dns) and the CI egress
+# Egress (olympus-sdk#407 phase 3, all scale sets): DNS via CoreDNS (egress-dns), or via the cluster.local-only
+# resolver for the sets moved to it (egress-ci-dns, olympus-sdk#809; olympus-knowledge so far), and the CI egress
 # proxy, squid in `ci-egress` on TCP 3128 (egress-ci-egress-proxy; matching ingress in
 # ../ci-egress/networkpolicy.yaml), nothing else. Public hosts are reached only through the proxy's
 # hostname allowlist (../ci-egress/configmap.yaml); a tool that ignores HTTP(S)_PROXY fails closed.
@@ -59,7 +60,12 @@ metadata:
   name: egress-dns
   namespace: arc-runners
 spec:
-  podSelector: {}
+  # Not the pods on the cluster.local-only resolver (egress-ci-dns below). Goes away with the last scale set
+  # that moves (olympus-sdk#809).
+  podSelector:
+    matchExpressions:
+      - key: olympus.io/ci-dns
+        operator: DoesNotExist
   policyTypes:
     - Egress
   egress:
@@ -77,6 +83,33 @@ spec:
         - protocol: TCP
           port: 53
 ---
+# olympus-sdk#809: pods labelled olympus.io/ci-dns=cluster-local (set by the scale sets moved so far, together with
+# dnsPolicy None and nameserver 10.43.0.53) resolve through ../ci-dns/ only, which answers a few in-cluster Services
+# and never forwards. The port is the resolver's container port: kube-proxy DNATs 53 -> 1053 before evaluation.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-ci-dns
+  namespace: arc-runners
+spec:
+  podSelector:
+    matchLabels:
+      olympus.io/ci-dns: cluster-local
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ci-dns
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ci-dns
+      ports:
+        - protocol: UDP
+          port: 1053
+        - protocol: TCP
+          port: 1053
 ---
 # olympus-sdk#642: the executor (Claude Code on olympus-kvm) reaches the cluster LiteLLM and
 # nothing else inside the cluster. Additive to egress-dns. kube-proxy DNATs the
