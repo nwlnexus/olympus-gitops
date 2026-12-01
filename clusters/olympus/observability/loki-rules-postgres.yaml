@@ -1,0 +1,27 @@
+# Loki ruler alert for a Postgres that cannot signal or start its own processes (olympus-sdk#1252). Picked up by the
+# loki-sc-rules sidecar (label loki_rule) and evaluated by the Loki ruler, which sends to the Prometheus Alertmanager.
+#
+# Cause in the incident: AppArmor denied signals between processes of one container. Such a Postgres stays Ready
+# (pg_isready answers) while autovacuum, parallel queries and query cancel (statement timeouts included) do not work.
+# Back-test: 30 matches per 30m for the whole incident (27 Nov to 1 Dec 2026), 0 on 25 Nov.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules-postgres
+  namespace: observability
+  labels:
+    loki_rule: ""
+data:
+  postgres.yaml: |
+    groups:
+      - name: postgres-signals
+        rules:
+          - alert: PostgresCannotSignal
+            expr: |
+              sum by (k8s_namespace_name, k8s_pod_name) (count_over_time({k8s_namespace_name=~".+"} |~ `autovacuum worker took too long to start|could not signal for checkpoint|could not send signal to process` !~ `query=` [30m])) > 5
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "{{ $labels.k8s_namespace_name }}/{{ $labels.k8s_pod_name }} cannot signal or start its own processes ({{ $value }} log lines in 30m)."
+              description: "Postgres is up but autovacuum, parallel queries and query cancel fail, so a query can hang forever. Check `journalctl -k | grep 'apparmor=\"DENIED\" operation=\"signal\"'` on its node and `sysctl kernel.apparmor_restrict_unprivileged_unconfined` (must be 0). Fix the node before restarting the pod: a restart on an unfixed node can fail its recovery."

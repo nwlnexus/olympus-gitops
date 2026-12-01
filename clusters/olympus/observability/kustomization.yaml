@@ -15,6 +15,7 @@ resources:
   - loki-rules-k8s-audit.yaml
   - loki-rules-atlas-cluster-actuator.yaml
   - loki-rules-storage.yaml
+  - loki-rules-postgres.yaml
   - tempo-helmrelease.yaml
   - tempo-tailscale-service.yaml
   - loki-tailscale-service.yaml
