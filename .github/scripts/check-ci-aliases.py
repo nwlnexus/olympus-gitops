@@ -9,18 +9,27 @@ Needs PyYAML, kustomize and helm on PATH, and network for the two pinned charts.
 2. Its clusterIP is in the static band, not a known cluster address, and set by no other Service in the repo.
 3. Every scale set whose pods have dnsPolicy None: nameserver 127.0.0.1 only, label olympus.io/ci-no-dns, and
    hostAliases that map exactly the three name forms of a twin's original to that twin's address; every
-   in-cluster host in the template's environment is aliased. The label without dnsPolicy None is an error too.
+   in-cluster host in the template's environment is aliased; NO_PROXY keeps .svc and .cluster.local. The label
+   without dnsPolicy None is an error too. No such scale set at all is fine (rollback), and noted.
 4. The pinned runner scale set chart renders dnsPolicy, dnsConfig, hostAliases and the label unchanged, and the
    pod has no init container or sidecar.
 5. No NetworkPolicy in arc-runners that selects those pods allows port 53 (or all ports).
+6. For each aliased target a policy lets those pods out to its pods, and, where an ingress policy selects the
+   target's pods, one lets them in, on a common port.
+7. The Flux Kustomization ci-aliases is in the root kustomization and points at clusters/olympus/ci-aliases.
+
+test-ci-aliases.py runs this on copies with deliberate mistakes (must fail) and rollbacks (must pass).
 """
 import ipaddress
+import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
 import tempfile
+import time
 
 import yaml
 
@@ -55,12 +64,87 @@ def key(doc):
     return doc["metadata"].get("namespace"), doc["metadata"]["name"]
 
 
+CHARTS = pathlib.Path(os.environ.get("CI_ALIASES_CHARTS") or tempfile.mkdtemp(prefix="ci-aliases-charts."))
+
+
+def pull(chart_args):
+    """Download the chart (3 attempts, 60 s each); CI_ALIASES_CHARTS keeps it for later runs."""
+    target = CHARTS / hashlib.sha256(" ".join(chart_args).encode()).hexdigest()[:16]
+    target.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, 4):
+        found = list(target.glob("*.tgz"))
+        if found:
+            return str(found[0])
+        try:
+            subprocess.run(["helm", "pull", *chart_args, "--destination", str(target)],
+                           check=True, timeout=60, stdout=subprocess.DEVNULL)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            print(f"helm pull {chart_args[0]}: attempt {attempt} failed: {e}", file=sys.stderr)
+            time.sleep(5 * attempt)
+    found = list(target.glob("*.tgz"))
+    if not found:
+        sys.exit(f"::error title=ci-aliases::could not download chart {chart_args[0]}")
+    return str(found[0])
+
+
 def helm_template(release, chart_args):
+    chart = pull(chart_args)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
         yaml.safe_dump(release["spec"].get("values", {}), values)
         values.flush()
         ns, name = key(release)
-        return docs(run("helm", "template", name, *chart_args, "--namespace", ns, "--values", values.name))
+        return docs(run("helm", "template", name, chart, "--namespace", ns, "--values", values.name))
+
+
+def selected(sel, labels):
+    """Whether a label selector (None: absent, {}: everything) matches."""
+    sel = sel or {}
+    ok = all(labels.get(k) == v for k, v in sel.get("matchLabels", {}).items())
+    for e in sel.get("matchExpressions", []):
+        k, vals = e["key"], e.get("values", [])
+        ok = ok and {
+            "Exists": k in labels,
+            "DoesNotExist": k not in labels,
+            "In": labels.get(k) in vals,
+            "NotIn": labels.get(k) not in vals,
+        }[e["operator"]]
+    return ok
+
+
+def ports_allowed(policies, direction, pod_ns, pod_labels, peer_ns, peer_labels, ports):
+    """Ports of `ports` that the policies selecting the pod allow towards/from the peer, or None if no
+    policy of this direction selects the pod (not isolated)."""
+    isolated, allowed = False, set()
+    for p in policies:
+        spec = p["spec"]
+        if key(p)[0] != pod_ns or direction.capitalize() not in spec.get("policyTypes", []):
+            continue
+        if not selected(spec.get("podSelector"), pod_labels):
+            continue
+        isolated = True
+        for rule in spec.get(direction, []):
+            peers = rule.get("to" if direction == "egress" else "from")
+            hit = not peers or any(
+                "ipBlock" not in peer
+                and (
+                    selected(peer["namespaceSelector"], {"kubernetes.io/metadata.name": peer_ns})
+                    if "namespaceSelector" in peer
+                    else peer_ns == pod_ns
+                )
+                and selected(peer.get("podSelector"), peer_labels)
+                for peer in peers
+            )
+            if hit:
+                allowed |= {
+                    n for n in ports
+                    if not rule.get("ports")
+                    or any(
+                        q.get("protocol", "TCP") == "TCP"
+                        and ("port" not in q or (isinstance(q["port"], int) and q["port"] <= n <= q.get("endPort", q["port"])))
+                        for q in rule["ports"]
+                    )
+                }
+    return allowed if isolated else None
 
 
 def normalized(spec):
@@ -77,14 +161,26 @@ def normalized(spec):
 
 
 def originals():
-    found = {}
+    """Service specs, pod templates (labels, ports by name) and NetworkPolicies of the owning apps."""
+    found, pods, netpols = {}, {}, []
+
+    def add(o, default_ns):
+        ns = o["metadata"].get("namespace", default_ns)
+        if o["kind"] == "Service":
+            found[(ns, o["metadata"]["name"])] = o["spec"]
+        elif o["kind"] in ("Deployment", "StatefulSet", "DaemonSet"):
+            t = o["spec"]["template"]
+            named = {p["name"]: p["containerPort"] for c in t["spec"]["containers"] for p in c.get("ports", []) if "name" in p}
+            pods.setdefault(ns, []).append((t["metadata"]["labels"], named))
+        elif o["kind"] == "NetworkPolicy":
+            netpols.append(o)
+
     for directory in SOURCES.values():
         objs = build(directory)
         repos = {key(o): o["spec"]["url"] for o in objs if o["kind"] == "HelmRepository"}
         for o in objs:
-            if o["kind"] == "Service":
-                found[key(o)] = o["spec"]
-            elif o["kind"] == "HelmRelease":
+            add(o, None)
+            if o["kind"] == "HelmRelease":
                 wanted = {(a["metadata"]["namespace"], a["metadata"]["annotations"][ANNOTATION]) for a in aliases}
                 if key(o) not in wanted:
                     continue
@@ -92,9 +188,8 @@ def originals():
                 ref = c["sourceRef"]
                 url = repos[(ref.get("namespace", key(o)[0]), ref["name"])]
                 for r in helm_template(o, [c["chart"], "--repo", url, "--version", str(c["version"])]):
-                    if r["kind"] == "Service":
-                        found[(r["metadata"].get("namespace", key(o)[0]), r["metadata"]["name"])] = r["spec"]
-    return found
+                    add(r, key(o)[0])
+    return found, pods, netpols
 
 
 aliases = build("ci-aliases")
@@ -108,7 +203,7 @@ if not aliases:
     err("ci-aliases: no alias Services found")
 
 # 1 and 2: twins and addresses
-known = originals()
+known, target_pods, target_policies = originals()
 declared = {}
 for path in ROOT.rglob("*.yaml"):
     if "clusterIP:" not in path.read_text():
@@ -174,7 +269,26 @@ for release in (o for o in arc if o["kind"] == "HelmRelease"):
             if h in names:
                 err(f"{name}: hostname {h} is aliased twice")
             names[h] = ip
+        if ip in by_ip and by_ip[ip] in known:
+            ns, svc = by_ip[ip]
+            backends = [(l, named) for l, named in target_pods.get(ns, []) if selected({"matchLabels": known[by_ip[ip]]["selector"]}, l)]
+            if not backends:
+                err(f"{name}: no workload found behind {svc}.{ns}")
+            for pod_labels, named in backends:
+                ports = {named.get(q.get("targetPort", q["port"]), q.get("targetPort", q["port"])) for q in known[by_ip[ip]]["ports"]}
+                ports = {n for n in ports if isinstance(n, int)}
+                out = ports_allowed(policies, "egress", "arc-runners", labels, ns, pod_labels, ports)
+                into = ports_allowed(target_policies, "ingress", ns, pod_labels, "arc-runners", labels, ports)
+                if not out:
+                    err(f"{name}: no egress policy lets these pods reach {svc}.{ns} on {sorted(ports)}")
+                elif into is not None and not (out & into):
+                    err(f"{name}: no ingress policy in {ns} lets these pods reach {svc} on {sorted(out)}")
     for container in spec.get("containers", []):
+        env_values = {e["name"]: str(e.get("value", "")) for e in container.get("env", [])}
+        for var in ("NO_PROXY", "no_proxy"):
+            for suffix in (".svc", ".cluster.local"):
+                if suffix not in env_values.get(var, "").split(","):
+                    err(f"{name}: {var} must list {suffix}: in-cluster names would go to the proxy")
         for env in container.get("env", []):
             for host in re.findall(r"://([A-Za-z0-9.-]+)", str(env.get("value", ""))):
                 if host not in names:
@@ -196,17 +310,7 @@ for release in (o for o in arc if o["kind"] == "HelmRelease"):
 
     # 5: port 53
     for p in policies:
-        sel = p["spec"].get("podSelector", {})
-        match = all(labels.get(k) == v for k, v in sel.get("matchLabels", {}).items())
-        for e in sel.get("matchExpressions", []):
-            k, op, vals = e["key"], e["operator"], e.get("values", [])
-            match = match and {
-                "Exists": k in labels,
-                "DoesNotExist": k not in labels,
-                "In": labels.get(k) in vals,
-                "NotIn": labels.get(k) not in vals,
-            }[op]
-        if not match:
+        if not selected(p["spec"].get("podSelector"), labels):
             continue
         for rule in p["spec"].get("egress", []):
             ports = rule.get("ports")
@@ -222,11 +326,19 @@ if not any(
     for p in policies
 ):
     err("arc-runners: no policy with an empty podSelector isolates egress; unmatched pods would have open egress")
-if not checked:
-    err("no scale set has dnsPolicy None; this check would pass on anything")
+
+# 7: the Flux Kustomization
+root = yaml.safe_load((ROOT / "kustomization.yaml").read_text())
+flux = ROOT / "flux-kustomizations/ci-aliases.yaml"
+if "flux-kustomizations/ci-aliases.yaml" not in root["resources"]:
+    err("flux-kustomizations/ci-aliases.yaml is not in clusters/olympus/kustomization.yaml: the Services would not exist")
+if not flux.exists() or yaml.safe_load(flux.read_text())["spec"]["path"] != "./clusters/olympus/ci-aliases":
+    err("flux-kustomizations/ci-aliases.yaml is missing or its path is not ./clusters/olympus/ci-aliases")
 
 for e in errors:
     print(f"::error title=ci-aliases::{e}".replace("\n", "%0A"))
+if not checked:
+    print("note: no scale set has dnsPolicy None; only the alias Services were checked")
 if errors:
     sys.exit(1)
-print(f"ci-aliases: {len(by_ip)} alias Services match their originals; scale sets without DNS: {', '.join(checked)}")
+print(f"ci-aliases: {len(by_ip)} alias Services match their originals; scale sets without DNS: {', '.join(checked) or 'none'}")
