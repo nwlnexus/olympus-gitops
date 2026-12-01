@@ -39,6 +39,22 @@ spec:
           cpu: 10m
           memory: 80Mi
     webhook:
+      # HA: the webhook backs admission for ExternalSecret/SecretStore, and Flux dry-runs hit it on every
+      # reconcile. One replica meant the descheduler's 05:30Z run on 2026-12-01 (pod replaced on
+      # data-hub-vm) turned dependent kustomizations DependencyNotReady for a reconcile interval. Two
+      # replicas on different nodes plus a PDB (the descheduler evicts through the eviction API, which
+      # honours it) keep one endpoint up. cert-controller is off the admission path (the CA bundle is
+      # already injected), so it stays at one replica.
+      replicaCount: 2
+      podDisruptionBudget:
+        enabled: true
+        minAvailable: 1
+      # Hard spread by node: the arm64 VMs (olympus.io/arch) are tolerated above; the agent-services
+      # nodes keep their taint and are not candidates. The chart adds the webhook labelSelector.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
       tolerations:
         - key: olympus.io/arch
           operator: Equal
