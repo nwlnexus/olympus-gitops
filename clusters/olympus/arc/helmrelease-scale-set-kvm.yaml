@@ -31,13 +31,13 @@ spec:
     githubConfigSecret: arc-github-app
     runnerGroup: olympus-ci
     minRunners: 0
-    # TWO VM jobs at a time (olympus-sdk#460: #197 agent runs must not block the VM
-    # suites). Three independent caps: this value, the quota `ci-runners-kvm`
-    # (2 pods, 2 olympus.io/kvm) and the device plugin's `count: 1` per labelled node
-    # (nodes onode-030c31 and onode-0312ce). Raise only together with another labelled
-    # node (README.md).
+    # THREE VM jobs at a time (olympus-sdk#1241; two since #460). Three independent caps:
+    # this value, the quota `ci-runners-kvm` (3 pods, 3 olympus.io/kvm) and the device
+    # plugin's `count: 2` per labelled node (nodes onode-030c31 and onode-0312ce, so at
+    # most 4). The topology spread below keeps it at one VM job per node until both
+    # nodes have one; only the third shares a node. Sizing: README.md, "Capacity".
     # Also the drain switch (README.md, known issue #4715 applies).
-    maxRunners: 2
+    maxRunners: 3
     # Explicit controller service account (no cluster lookup at render time).
     controllerServiceAccount:
       namespace: arc-system
@@ -126,6 +126,20 @@ spec:
                     - key: kubernetes.io/hostname
                       operator: NotIn
                       values: ["naraka-01"]
+        # Spread VM jobs over the KVM nodes (olympus-sdk#1241): with two labelled nodes and
+        # maxRunners 3 the split is 2/1, never 3/0 (the device count of 2 caps a node anyway).
+        # Only nodes matching the affinity above count (nodeAffinityPolicy Honor, the default);
+        # nodeTaintsPolicy Honor drops a cordoned KVM node from the count, so while one node is
+        # drained the other still takes two jobs instead of leaving the second one Pending.
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            nodeAffinityPolicy: Honor
+            nodeTaintsPolicy: Honor
+            labelSelector:
+              matchLabels:
+                olympus.io/ci-kvm: "true"
         containers:
           - name: runner
             # KVM variant of our runner image (Ubuntu 22.04, actions runner, user
@@ -182,8 +196,9 @@ spec:
                 olympus.io/kvm: "1"
               limits:
                 # 3, not 4: with an olympus-linux runner (4) and gates on the same onode,
-                # CI stays at or below half of the node's 16 cores (spec section 5).
-                # A full vm-test run peaked at 1.4 cores (README.md).
+                # CI stays at or below half of the node's 16 cores (spec section 5); two
+                # VM jobs on one node (6) plus a runner stay at 10 of 15 allocatable.
+                # VM jobs peak at 1.4 cores (69 pods, 7 days to 2026-11-30, README.md).
                 cpu: "3"
                 memory: 8Gi
                 ephemeral-storage: 15Gi

@@ -2,20 +2,21 @@
 #
 # arc-runners holds three scale sets. Three quotas, so adding olympus-kvm
 # (olympus-sdk#390) does NOT loosen the budget of the other two:
-#   ci-runners          the namespace total = non-KVM budget + two KVM pods
+#   ci-runners          the namespace total = non-KVM budget + three KVM pods
 #   ci-runners-non-kvm  every pod whose priorityClassName is NOT ci-runner-kvm
 #                       (olympus-linux, olympus-gate, and any pod without a class):
 #                       exactly the pod/CPU/memory budget these sets had before #390,
 #                       and 0 KVM devices
 #   ci-runners-kvm      pods with priorityClassName ci-runner-kvm (olympus-kvm only):
-#                       two pods, two /dev/kvm (one per KVM node)
+#                       three pods, three /dev/kvm (two KVM nodes, count 2 each; #1241)
 # A PriorityClass scope is the only quota scope that can tell pods of different
 # scale sets apart; verified on the cluster (2026-10-19, server dry-run) that
 # `NotIn` also matches pods with no priorityClassName at all, so nothing escapes.
 # LIMITATION: the API server rejects ephemeral-storage in a scoped quota
 # ("unsupported scope applied to resource"), so ephemeral storage is capped only by
 # the total below (18/76 GiB before #390, 26/106 GiB after it = + two KVM pods's 4/15 GiB;
-# the arm64, knowledge and #295 runner pods added theirs since: 48/197 GiB today)
+# the arm64, knowledge and #295 runner pods added theirs since, the third KVM pod
+# 4/15 GiB in #1241: 52/212 GiB today)
 # and per container by the LimitRange (15 GiB). Pods, CPU, memory and /dev/kvm are
 # split exactly; for disk, the non-KVM sets stay bounded by their pod counts x
 # per-pod limits, only the namespace sum gained one KVM pod's share.
@@ -27,17 +28,17 @@ metadata:
 spec:
   hard:
     # = ci-runners-non-kvm + ci-runners-kvm (keep the sums in step when tuning).
-    pods: "27"                     # 6 runners + 16 gates + 2 arm64 runners + 1 knowledge runner + 2 KVM runners
-    requests.cpu: "22900m"
-    requests.memory: 46Gi
-    limits.cpu: "50"
-    limits.memory: 94Gi
-    requests.ephemeral-storage: 48Gi
-    limits.ephemeral-storage: 197Gi
-    requests.olympus.io/kvm: "2"
+    pods: "28"                     # 6 runners + 16 gates + 2 arm64 runners + 1 knowledge runner + 3 KVM runners
+    requests.cpu: "24900m"
+    requests.memory: 50Gi
+    limits.cpu: "53"
+    limits.memory: 102Gi
+    requests.ephemeral-storage: 52Gi
+    limits.ephemeral-storage: 212Gi
+    requests.olympus.io/kvm: "3"
     persistentvolumeclaims: "0"    # runners are stateless (emptyDir only)
     services: "0"
-    secrets: "56"                  # one JIT-config Secret per runner/gate/arm64/knowledge/KVM pod + the synced app Secret
+    secrets: "58"                  # two per runner/gate/arm64/knowledge/KVM pod (+2 per pod since #297: 40 -> 56), +2 for the third KVM pod (#1241)
 ---
 apiVersion: v1
 kind: ResourceQuota
@@ -78,22 +79,22 @@ metadata:
   name: ci-runners-kvm
   namespace: arc-runners
 spec:
-  # olympus-kvm: 2 pods (each 2 CPU / 4 GiB / 4 GiB ephemeral requests, 3 CPU / 8 GiB /
-  # 15 GiB limits) and one /dev/kvm each (one per KVM node). No slack for a terminating pod on purpose:
-  # a new KVM runner waits until the previous one is gone (it also waits for the
-  # device, count 1 per node).
+  # olympus-kvm: 3 pods (each 2 CPU / 4 GiB / 4 GiB ephemeral requests, 3 CPU / 8 GiB /
+  # 15 GiB limits) and one /dev/kvm each (two KVM nodes, device count 2 per node; 2 pods
+  # before olympus-sdk#1241). No slack for a terminating pod on purpose: a new KVM runner
+  # waits until the previous one is gone.
   scopeSelector:
     matchExpressions:
       - scopeName: PriorityClass
         operator: In
         values: ["ci-runner-kvm"]
   hard:
-    pods: "2"
-    requests.cpu: "4"
-    requests.memory: 8Gi
-    limits.cpu: "6"
-    limits.memory: 16Gi
-    requests.olympus.io/kvm: "2"
+    pods: "3"
+    requests.cpu: "6"
+    requests.memory: 12Gi
+    limits.cpu: "9"
+    limits.memory: 24Gi
+    requests.olympus.io/kvm: "3"
 ---
 # Controller + listener(s) only; small.
 apiVersion: v1

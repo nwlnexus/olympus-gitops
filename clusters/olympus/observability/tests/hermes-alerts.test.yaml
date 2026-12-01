@@ -107,3 +107,27 @@ tests:
             exp_annotations:
               summary: "Hermes metrics collector config_store is failing."
               description: "The collector's gauges are missing from /metrics, so its alerts cannot fire. The iris Worker logs 'metrics collector failed' or 'metrics collector refused' with the collector name."
+
+  # Policy lag (olympus-sdk#1241): the gauge already counts only hosts behind for over 6 h, so the alert fires
+  # 15m after it turns non-zero, per kind, and clears when the host catches up. A zero kind stays quiet.
+  - name: a lagging host warns per kind after 15m and clears when it catches up
+    interval: 5m
+    input_series:
+      - series: 'hermes_policy_lagging_hosts{job="hermes", instance="api.nwlnexus.io", kind="exec-allowlist"}'
+        values: "0x2 2x6 0x6"
+      - series: 'hermes_policy_lagging_hosts{job="hermes", instance="api.nwlnexus.io", kind="host-config"}'
+        values: "0x14"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HermesPolicyLaggingHosts
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: HermesPolicyLaggingHosts
+        exp_alerts:
+          - exp_labels: { severity: warning, kind: exec-allowlist }
+            exp_annotations:
+              summary: "2 host(s) have trailed the newest signed exec-allowlist for over 6 hours."
+              description: "A lagging host is offline, refusing the frame, or (if its agent is compromised) withholding a narrowed exec-allowlist: such an agent can keep re-running the bundle it already applied, never a newer one. Which hosts: `hermes_policy_behind_since_timestamp_seconds{kind=\"exec-allowlist\"}` in Prometheus, then `atlas fleet config status <host>` and its policy_rejected reason in policyStatus. If a reachable host does not catch up, treat it as compromised and turn its helper off (runbook docs/runbooks/2026-10-c2a-rollout.md, Lag signal and §11.3, olympus-sdk)."
+      - eval_time: 65m
+        alertname: HermesPolicyLaggingHosts
+        exp_alerts: []

@@ -7,9 +7,11 @@
 # configurable per device with a `count` (smarter-device-manager: last push
 # 2025-03, KubeVirt's kvm device plugin: archived).
 #
-# `count: 1` = at most ONE pod per node holds /dev/kvm at a time. Together with
-# `maxRunners: 1` on the scale set this caps KVM CI at one VM job per KVM node,
-# enforced by the scheduler even if maxRunners is raised.
+# `count: 2` = at most TWO pods per node hold /dev/kvm at a time (/dev/kvm is opened
+# by each QEMU independently; sharing it between pods shares nothing else). One per
+# node until olympus-sdk#1241: the scale set (maxRunners 3, topology spread) then
+# puts at most one extra VM job on a node, and this count is the hard per-node cap
+# the scheduler enforces even if maxRunners is raised further.
 #
 # Node selection: only nodes labelled `node-restriction.kubernetes.io/kvm-ci=true`
 # run the plugin, so only they advertise the resource (manual label, README.md in
@@ -79,7 +81,7 @@ spec:
             - |
               name: kvm
               groups:
-                - count: 1
+                - count: 2
                   paths:
                     - path: /dev/kvm
                       permissions: rw
