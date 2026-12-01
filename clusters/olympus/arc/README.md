@@ -17,6 +17,7 @@ and, with `../kvm-device-plugin/`, #390).
 | `priorityclass.yaml` | `ci-runner` and `ci-runner-kvm`, both value -1000, `preemptionPolicy: Never` (below every other workload); two classes only so the quota can scope the KVM budget |
 | `quota.yaml`, `limitrange.yaml` | hard ceilings: total 14 pods; `ci-runners-non-kvm` (olympus-linux + olympus-gate: 12 pods, 8.5 CPU / 17 GiB requests, 20 CPU / 36 GiB limits, no `/dev/kvm`) and `ci-runners-kvm` (3 pods, 6 CPU / 12 GiB requests, 9 CPU / 24 GiB limits, 3 `olympus.io/kvm`; #1241); default requests/limits for every container |
 | `networkpolicy.yaml` | default-deny ingress; runner egress = DNS + public internet only (no IPv4 cluster, node, LAN or tailnet addresses), plus `egress-litellm-kvm`: pods labelled `olympus.io/ci-kvm` (olympus-kvm only) may reach the `inference` LiteLLM pods on TCP 4000 (executor, olympus-sdk#642), plus `egress-memory-gateway-kvm`: the same pods may reach the memory gateway pods on TCP 8080 (read-only executor frame, olympus-sdk#671), plus `egress-otel-kvm`: the same olympus-kvm pods may reach the standalone otel collector in `otel` on TCP 4318 (routing decision log, olympus-sdk#646), plus `egress-litellm-knowledge`: pods labelled `olympus.io/ci-knowledge` (olympus-knowledge only) may reach the LiteLLM pods on TCP 4000 (olympus-sdk#852), plus `egress-otel-knowledge`: the same olympus-knowledge pods may send their run metrics to the standalone otel collector on TCP 4318 (olympus-sdk#854), plus `egress-ci-egress-proxy`: every runner pod may reach the egress proxy pods in `ci-egress` on TCP 3128 (olympus-sdk#407); controller/listener egress adds the API server only |
+| `../ci-aliases/` | separate Flux app: fixed-address Services for runner pods without DNS (olympus-sdk#809), see "No DNS" below |
 | `../ci-egress/` | separate Flux app: the CI egress forward proxy (squid, 2 replicas), see "Egress proxy" below |
 | `networkpolicy-metrics.yaml` | additive: only the Prometheus server (ns `observability`) may reach the controller and listener pods in `arc-system` on TCP 8080 (metrics, olympus-sdk#392) |
 | `externalsecret.yaml` | `arc-github-app` Secret (GitHub App credentials) from 1Password via ESO |
@@ -94,7 +95,7 @@ push to olympus-sdk main and by `knowledge-fleet.yml` for the other repos; spec
 `olympus.io/ci-knowledge` instead of `olympus.io/ci-runner` (so it does not skew the olympus-linux spread),
 no topology spread and `activeDeadlineSeconds: 7200`. Same image, hardening, proxy env and node pool.
 
-- **Network.** The standard runner egress (DNS + the squid proxy) plus `egress-litellm-knowledge`: the LiteLLM
+- **Network.** The squid proxy, no DNS ("No DNS" below), plus `egress-litellm-knowledge`: the LiteLLM
   pods in `inference` on TCP 4000, nothing else in the cluster. The matching ingress rule is in
   `../inference/networkpolicy.yaml`. `NO_PROXY` already lists `litellm.inference.svc`. Public hosts the job uses
   (github.com and release assets, registry.npmjs.org, api.cloudflare.com for the Workers AI fallback) are on the
@@ -578,7 +579,7 @@ all. Anything speaking non-HTTP (ssh, NTP, raw TCP) fails closed under phase 3.
   `productionresultssa*` storage accounts. The allowlist stops arbitrary hosts and C2 endpoints, not
   exfiltration through these. TLS interception would be needed to restrict paths; not done.
 - *DNS.* Runner pods resolve any public name through CoreDNS, so data can leak in DNS queries even under
-  phase 3. Follow-up: a cluster.local-only resolver for runner pods (olympus-sdk#809).
+  phase 3. Follow-up: no DNS for runner pods (olympus-sdk#809, "No DNS" below; canary olympus-knowledge).
 - *The executor's LiteLLM path* (olympus-kvm -> `inference` 4000) is an intentional in-cluster exception.
 - *Node IPv6 link-local* is closed at node level, not by these policies (see networkpolicy.yaml).
 - *Hosted runners* (release, edge-deploy, Docker jobs) are not covered: they run on GitHub's machines.
@@ -602,6 +603,23 @@ Fallback, fastest first: (1) fix or roll back `../ci-egress/` (Flux Kustomizatio
 turns not-ready when its pods are not Ready); (2) PR removing the proxy env from the scale-set
 templates (works while phase 3 is not in place; with phase 3, also revert the network policy);
 (3) the hosted-runner fallback under "Drain, fallback and removal".
+
+## No DNS (olympus-sdk#809, canary: `olympus-knowledge`)
+
+Pods labelled `olympus.io/ci-no-dns` have `dnsPolicy: None` with nameserver 127.0.0.1 (nothing listens
+there) and are not selected by `egress-dns`. The in-cluster names they use are `hostAliases` pointing at
+fixed-address Services in `../ci-aliases/` (Flux Kustomization `ci-aliases`, no `dependsOn` either way);
+public names are resolved by the proxy.
+
+- **Adding a target**: add a Service to `../ci-aliases/services.yaml` (free address in 10.43.0.1-10.43.1.0,
+  check `kubectl get svc -A`), the `hostAliases` entry with all three name forms, and the egress policy.
+  `.github/scripts/check-ci-aliases.py` (validate workflow) compares address, selector and ports, checks
+  that the pinned chart renders the fields, and that no policy gives these pods port 53.
+- **What breaks**: a tool that resolves a name itself before using the proxy, or that queries DNS directly
+  and skips `/etc/hosts` (Node `dns.resolve*`, c-ares queries). It fails at once with a refused query
+  (`EAI_AGAIN`, `ECONNREFUSED`, "Temporary failure in name resolution").
+- **Rollback**: revert the PR. The `arc` Kustomization does not depend on `ci-aliases`. To roll back by hand,
+  remove the label, `dnsPolicy`, `dnsConfig` and `hostAliases` together.
 
 ## Later (intentionally not included yet)
 

@@ -77,7 +77,32 @@ spec:
           # This label is what networkpolicy.yaml (egress-litellm-knowledge) and
           # ../inference/networkpolicy.yaml (ingress 4000) select.
           olympus.io/ci-knowledge: "true"
+          # No DNS (olympus-sdk#809, canary): excluded from networkpolicy.yaml egress-dns. Goes together with
+          # dnsPolicy None below (CI: .github/scripts/check-ci-aliases.py).
+          olympus.io/ci-no-dns: "true"
       spec:
+        # No resolver in this pod (olympus-sdk#809): public names are resolved by the egress proxy only, and
+        # the in-cluster names come from /etc/hosts. Nothing listens on 127.0.0.1:53, so a lookup of any other
+        # name fails at once. Addresses: ../ci-aliases/services.yaml.
+        dnsPolicy: None
+        dnsConfig:
+          nameservers: ["127.0.0.1"]
+        hostAliases:
+          - ip: 10.43.0.20
+            hostnames:
+              - egress-proxy.ci-egress.svc.cluster.local
+              - egress-proxy.ci-egress.svc
+              - egress-proxy.ci-egress
+          - ip: 10.43.0.21
+            hostnames:
+              - litellm.inference.svc.cluster.local
+              - litellm.inference.svc
+              - litellm.inference
+          - ip: 10.43.0.22
+            hostnames:
+              - opentelemetry-collector.otel.svc.cluster.local
+              - opentelemetry-collector.otel.svc
+              - opentelemetry-collector.otel
         # The runner container does not talk to the Kubernetes API in this mode;
         # the chart's service account ("-no-permission") has no RBAC anyway.
         automountServiceAccountToken: false
