@@ -1240,6 +1240,17 @@ spec:
                 annotations:
                   summary: "{{ $labels.hostname }}: the applied host-config bundle expires in {{ $value | humanizeDuration }}."
                   description: "Past its expires_at the agent stops converging {{ $labels.hostname }} (timer runs refused as expired) and nothing manages the host. A healthy host is refreshed at half its 30-day lifetime, so this means Hermes has not signed for it for over 3 weeks: see HostConfigNotRefreshable and `atlas fleet config status {{ $labels.hostname }}`. A negative value means it has already expired."
+              # Policy lag (olympus-sdk#346 F2, #1238, #1241). Hermes counts the hosts whose applied exec-allowlist or
+              # host-config has trailed the newest signed version for over 6 hours (POLICY_LAG_WARN_HOURS), per kind.
+              # The 6 h are already in the gauge, so 15m only rides out a scrape blip. Hosts by name:
+              # hermes_policy_behind_since_timestamp_seconds{kind}. Warning (once a day, no RESOLVED mail).
+              - alert: HermesPolicyLaggingHosts
+                expr: max by (kind) (hermes_policy_lagging_hosts{job="hermes"}) > 0
+                for: 15m
+                labels: { severity: warning }
+                annotations:
+                  summary: "{{ $value }} host(s) have trailed the newest signed {{ $labels.kind }} for over 6 hours."
+                  description: "A lagging host is offline, refusing the frame, or (if its agent is compromised) withholding a narrowed exec-allowlist: such an agent can keep re-running the bundle it already applied, never a newer one. Which hosts: `hermes_policy_behind_since_timestamp_seconds{kind=\"{{ $labels.kind }}\"}` in Prometheus, then `atlas fleet config status <host>` and its policy_rejected reason in policyStatus. If a reachable host does not catch up, treat it as compromised and turn its helper off (runbook docs/runbooks/2026-10-c2a-rollout.md, Lag signal and §11.3, olympus-sdk)."
               # The check above stopped running: the auto re-publish is off (CONVERGE_AUTO_PUBLISH=false) or failing.
               - alert: HermesHostConfigHealthStale
                 expr: time() - hermes_host_config_health_checked_timestamp_seconds > 3600
