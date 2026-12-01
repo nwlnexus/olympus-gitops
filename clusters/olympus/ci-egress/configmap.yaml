@@ -12,7 +12,7 @@
 #
 # Allowlist rules (derived from the phase-1 log and the coverage runs, olympus-sdk#407):
 # - HTTPS only as CONNECT to port 443; plain HTTP only to the Ubuntu mirrors (apt) on port 80.
-# - Host names only, never IP literals: every ACL uses `-n` (no reverse lookup), so a CONNECT to an IP
+# - Host names only, never IP literals: every host name ACL uses `-n` (no reverse lookup), so a CONNECT to an IP
 #   matches nothing and is denied.
 # - Narrowest names that work. squid sees only the host of a CONNECT, never the path, so a shared host
 #   (storage.googleapis.com, the GitHub hosts) is allowed as a whole; residuals: ../arc/README.md.
@@ -54,8 +54,6 @@ data:
     # (networkpolicy.yaml) already drops these, this refuses them with a clear 403 instead of a
     # timeout and covers hostnames that resolve to internal addresses.
     acl to_internal dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 ::1 fc00::/7 fe80::/10
-    http_access deny manager
-    http_access deny to_internal
 
     # The allowlist (header comment). Hosts by job:
     #   gh          the actions runner (broker, pipelines, results, token, launch), checkout, git, the API,
@@ -89,7 +87,15 @@ data:
     acl onepassword dstdomain -n app-updates.agilebits.com cache.agilebits.com
     acl r2 dstdomain -n 1b15dcdab99d4e8d5babb3dc6b1adaec.r2.cloudflarestorage.com
     acl ci_tls any-of gh gh_results rust node python cf ubuntu_tls own playwright onepassword r2
+
+    # Order matters: the port and host name rules come first, so only an allowlisted name reaches
+    # to_internal (a `dst` ACL, which resolves the name). Every allow stays below deny to_internal.
+    http_access deny manager
     http_access deny CONNECT !SSL_ports
+    http_access deny CONNECT !ci_tls
+    http_access deny !CONNECT !ubuntu_http
+    http_access deny !CONNECT !Safe_http
+    http_access deny to_internal
     http_access allow CONNECT ci_tls
     http_access allow !CONNECT ubuntu_http Safe_http
     http_access deny all
