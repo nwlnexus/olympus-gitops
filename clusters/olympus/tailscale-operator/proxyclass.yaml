@@ -4,6 +4,10 @@
 # `proxy-sized` is the default for every proxy (proxyConfig.defaultProxyClass in helmrelease.yaml);
 # the OTLP ingress proxy carries more traffic and opts into `proxy-sized-otlp` with the
 # tailscale.com/proxy-class label on its Service (otel-collector/otlp-tailscale-service.yaml).
+# Both classes spread the proxies over nodes (olympus-sdk#1255): each proxy is a one-replica StatefulSet that
+# is not replaced while its node is unreachable, so one lost node must not take several. The selector counts
+# the proxies of both classes together. DoNotSchedule with nodeTaintsPolicy Honor: only nodes the pods
+# tolerate count, so a tainted or unreachable node neither holds the minimum at 0 nor blocks scheduling.
 apiVersion: tailscale.com/v1alpha1
 kind: ProxyClass
 metadata:
@@ -18,6 +22,14 @@ spec:
           operator: Equal
           value: arm64
           effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
       tailscaleContainer:
         resources:
           requests:
@@ -38,6 +50,14 @@ spec:
           operator: Equal
           value: arm64
           effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
       tailscaleContainer:
         resources:
           requests:
