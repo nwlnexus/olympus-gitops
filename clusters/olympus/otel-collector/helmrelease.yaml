@@ -143,16 +143,16 @@ spec:
               value: homelab
               action: upsert
       exporters:
-        # Traefik/edge traces → Tempo in the olympus observability stack,
-        # reached via the obs-tempo tailnet Service over the tailnet.
+        # Traefik/edge traces → Tempo in the olympus observability stack, in-cluster. Not the obs-tempo
+        # tailnet Service: its single proxy pod is one more thing to lose with a node (olympus-sdk#1255).
         otlp/tempo:
-          endpoint: obs-tempo.raptor-mimosa.ts.net:4317
+          endpoint: tempo.observability.svc.cluster.local:4317
           tls:
             insecure: true
-        # Traefik metrics → olympus Prometheus remote-write receiver,
-        # reached via the obs-prometheus tailnet Service over the tailnet.
+        # Traefik metrics → olympus Prometheus remote-write receiver, in-cluster (the Service listens on
+        # 80, the pod on 9090); not the obs-prometheus tailnet Service (olympus-sdk#1255).
         prometheusremotewrite/mgmt:
-          endpoint: http://obs-prometheus.raptor-mimosa.ts.net:9090/api/v1/write
+          endpoint: http://prometheus-server.observability.svc.cluster.local/api/v1/write
         # Agent-session metrics (Claude Code, olympus-sdk#565) -> the same Prometheus, in-cluster. Resource
         # attributes (account, host.name, ...) become labels so the dashboard can split by account.
         prometheusremotewrite/agents:

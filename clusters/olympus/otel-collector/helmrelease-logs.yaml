@@ -71,9 +71,10 @@ spec:
               value: olympus
               action: upsert
       exporters:
-        # olympus cluster nodes have tailscaled → MagicDNS resolves obs-loki directly.
+        # In-cluster, not the obs-loki tailnet Service: its single proxy pod is one more thing to lose with
+        # a node (olympus-sdk#1255).
         otlphttp/loki:
-          logs_endpoint: http://obs-loki.raptor-mimosa.ts.net:3100/otlp/v1/logs
+          logs_endpoint: http://loki.observability.svc.cluster.local:3100/otlp/v1/logs
       service:
         telemetry:
           metrics:
