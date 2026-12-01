@@ -24,4 +24,4 @@ data:
               severity: critical
             annotations:
               summary: "{{ $labels.k8s_namespace_name }}/{{ $labels.k8s_pod_name }} cannot signal or start its own processes ({{ $value }} log lines in 30m)."
-              description: "Postgres is up but autovacuum, parallel queries and query cancel fail, so a query can hang forever. Check `journalctl -k | grep 'apparmor=\"DENIED\" operation=\"signal\"'` on its node and `sysctl kernel.apparmor_restrict_unprivileged_unconfined` (must be 0). Fix the node before restarting the pod: a restart on an unfixed node can fail its recovery."
+              description: "Postgres is up but autovacuum, parallel queries and query cancel fail, so a query can hang forever. Check `journalctl -k | grep 'apparmor=\"DENIED\" operation=\"signal\"'` on its node; cause and fix are in olympus-sdk#1252. Fix the node before restarting the pod: a restart on an unfixed node can fail its recovery."
