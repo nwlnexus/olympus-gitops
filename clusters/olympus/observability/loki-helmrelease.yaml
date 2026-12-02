@@ -21,16 +21,6 @@ spec:
     timeout: 10m
     remediation:
       retries: 3
-  # S3 credentials injected from the obs-s3 ESO secret (kept out of Git).
-  valuesFrom:
-    - kind: Secret
-      name: obs-s3
-      valuesKey: AWS_ACCESS_KEY_ID
-      targetPath: loki.storage.s3.accessKeyId
-    - kind: Secret
-      name: obs-s3
-      valuesKey: AWS_SECRET_ACCESS_KEY
-      targetPath: loki.storage.s3.secretAccessKey
   values:
     # Single-binary mode — right scale for a homelab; chunks on QNAP S3.
     deploymentMode: SingleBinary
@@ -55,6 +45,11 @@ spec:
           admin: loki
         s3:
           endpoint: https://192.168.253.10:8010
+          # Credentials come from the obs-s3 Secret (ExternalSecret) as environment variables, expanded at
+          # startup by -config.expand-env (singleBinary.extraArgs below). The rendered ConfigMap only holds
+          # the variable references.
+          accessKeyId: ${AWS_ACCESS_KEY_ID}
+          secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
           region: us-east-1
           s3ForcePathStyle: true
           insecure: false
@@ -80,6 +75,11 @@ spec:
       # Keep WAL/cache local on qnap-iscsi.
     singleBinary:
       replicas: 1
+      extraArgs:
+        - -config.expand-env=true
+      extraEnvFrom:
+        - secretRef:
+            name: obs-s3
       resources:
         # Memory from the 7-day max working set x 1.2 (Go, spiky), docs/sizing/2026-11-01-requests.md.
         requests:

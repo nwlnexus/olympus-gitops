@@ -21,16 +21,6 @@ spec:
     timeout: 10m
     remediation:
       retries: 3
-  # S3 credentials injected from the obs-s3 ESO secret (kept out of Git).
-  valuesFrom:
-    - kind: Secret
-      name: obs-s3
-      valuesKey: AWS_ACCESS_KEY_ID
-      targetPath: tempo.storage.trace.s3.access_key
-    - kind: Secret
-      name: obs-s3
-      valuesKey: AWS_SECRET_ACCESS_KEY
-      targetPath: tempo.storage.trace.s3.secret_key
   values:
     tempo:
       resources:
@@ -47,6 +37,10 @@ spec:
             forcepathstyle: true
             insecure: false              # HTTPS endpoint
             tls_insecure_skip_verify: true  # QNAP S3 self-signed cert
+            # Credentials come from the obs-s3 Secret (ExternalSecret) as environment variables, expanded at
+            # startup by -config.expand-env. The rendered ConfigMap only holds the variable references.
+            access_key: ${AWS_ACCESS_KEY_ID}
+            secret_key: ${AWS_SECRET_ACCESS_KEY}
       # OTLP receivers for the per-cluster collectors (Phase 4/5 gateway → Tempo).
       receivers:
         otlp:
@@ -56,6 +50,11 @@ spec:
             http:
               endpoint: 0.0.0.0:4318
       retention: 168h   # 7d of traces
+      extraArgs:
+        config.expand-env: "true"
+      extraEnvFrom:
+        - secretRef:
+            name: obs-s3
     persistence:
       enabled: true
       storageClassName: qnap-iscsi
