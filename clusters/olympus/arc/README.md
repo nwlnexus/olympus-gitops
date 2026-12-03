@@ -139,7 +139,7 @@ with QEMU and need `/dev/kvm`. They run in an **unprivileged** runner pod under 
    per node, a topology spread (maxSkew 1 over the KVM nodes) so the third job is the only
    one that shares a node; requests 2 CPU / 4 GiB, limits 3 CPU / 8 GiB / 15 GiB ephemeral (3 CPU keeps
    CI at or below half of an onode's 16 cores next to an `olympus-linux` runner and
-   gates, spec section 5); `activeDeadlineSeconds: 7200`. The VM
+   gates, spec section 5); `activeDeadlineSeconds: 10800` (above the VM suite's 160-minute job timeout). The VM
    (default `VM_CPUS=2`, `VM_MEM=2048`) runs inside the pod, so QEMU's guest RAM counts
    against the pod's memory limit.
 4. Network: the arc-runners policy applies unchanged. QEMU user-mode networking runs in
