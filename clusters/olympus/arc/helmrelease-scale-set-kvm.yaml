@@ -89,10 +89,11 @@ spec:
         # (quota.yaml: ci-runners-kvm / ci-runners-non-kvm).
         priorityClassName: ci-runner-kvm
         # Hard wall-clock cap for the pod (olympus-sdk#390 review m1): a stuck job cannot
-        # hold a slot for days. vm-tests.yml times out at 60 min; 2 h is ample. The kubelet kills the runner; ARC
+        # hold a slot for days. Keep it above vm-tests.yml timeout-minutes (160) plus margin for pod start
+        # and cleanup; 3 h matches olympus-linux and olympus-arm64. The kubelet kills the runner; ARC
         # 0.15.0 then deletes the EphemeralRunner if a job was assigned (the job fails
         # as "runner lost") or recreates the pod if none was, so the slot is freed.
-        activeDeadlineSeconds: 7200
+        activeDeadlineSeconds: 10800
         enableServiceLinks: false
         securityContext:
           runAsNonRoot: true
