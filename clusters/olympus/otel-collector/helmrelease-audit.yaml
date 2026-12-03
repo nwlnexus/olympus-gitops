@@ -185,10 +185,9 @@ spec:
               value: ${env:OTEL_K8S_NODE_NAME}
               action: upsert
       exporters:
-        # Same endpoint and DNS as otel-logs (default pod DNS; CoreDNS forwards the tailnet domain,
-        # tailscale-dns/), which already runs on these servers.
+        # Same in-cluster endpoint and default pod DNS as otel-logs, which already runs on these servers.
         otlphttp/loki:
-          logs_endpoint: http://obs-loki.raptor-mimosa.ts.net:3100/otlp/v1/logs
+          logs_endpoint: http://loki.observability.svc.cluster.local:3100/otlp/v1/logs
       service:
         extensions: [health_check, file_storage]
         telemetry:
