@@ -1,0 +1,18 @@
+# Fixed-address Services for CI runner pods without DNS (nwlnexus/olympus-sdk#809). Separate from `arc`
+# so that `arc` (the drain switch and rollback) never waits on it or fails with it, and separate from the
+# apps that own the Services: no dependsOn either way. The target namespaces belong to those apps; until
+# they exist this Kustomization retries on its own.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: ci-aliases
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./clusters/olympus/ci-aliases
+  prune: true
+  wait: true
+  timeout: 5m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

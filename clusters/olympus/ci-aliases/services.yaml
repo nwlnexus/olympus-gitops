@@ -1,0 +1,73 @@
+# Fixed-address twins of the in-cluster Services that CI runner pods without DNS use
+# (nwlnexus/olympus-sdk#809). Those pods (label olympus.io/ci-no-dns, ../arc/) have no resolver; their
+# hostAliases map the ORIGINAL Service names to the addresses below. Each twin has the same selector and
+# ports as the Service named by its olympus.io/alias-of annotation (same namespace), so it has the same
+# endpoints, and NetworkPolicies (which select pods) apply unchanged. No pods here.
+#
+# Addresses: the static band of the service range (10.43.0.1-10.43.1.0 for a /16), which the API server does
+# not use for automatic allocation while the rest of the range has room. 10.43.0.1 and .10 are taken. clusterIP
+# is immutable: to move one, change the hostAliases too (.github/scripts/check-ci-aliases.py, run in CI, fails
+# when an address, selector or port differs).
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress-proxy-ci-alias
+  namespace: ci-egress
+  annotations:
+    olympus.io/alias-of: egress-proxy
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.0.20
+  selector:
+    app.kubernetes.io/name: egress-proxy
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: proxy
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-ci-alias
+  namespace: inference
+  annotations:
+    olympus.io/alias-of: litellm
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.0.21
+  selector:
+    app.kubernetes.io/name: litellm
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opentelemetry-collector-ci-alias
+  namespace: otel
+  annotations:
+    olympus.io/alias-of: opentelemetry-collector
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.0.22
+  # Same as the Service rendered by the chart in ../otel-collector/helmrelease.yaml.
+  internalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: opentelemetry-collector
+    app.kubernetes.io/instance: opentelemetry-collector
+    component: standalone-collector
+  ports:
+    # The runner pods' NetworkPolicy admits 4318 only; 4317 is here to match the original.
+    - name: otlp
+      port: 4317
+      targetPort: 4317
+      protocol: TCP
+      appProtocol: grpc
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+      protocol: TCP
