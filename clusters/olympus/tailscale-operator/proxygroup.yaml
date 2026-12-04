@@ -1,0 +1,50 @@
+# Highly available tailnet ingress (olympus-sdk#1255, option C). One ProxyGroup of type ingress with two
+# replicas on different nodes advertises Tailscale Services (svc:<hostname>) for Services annotated
+# tailscale.com/proxy-group: ingress-ha. Either replica serves a Service, so losing one node keeps it reachable,
+# unlike the one-replica proxies (proxyclass.yaml), which are not replaced while their node is unreachable.
+# Devices and Services carry tag:k8s-ingress-proxy, which the operator's own OAuth client owns
+# (externalsecret.yaml); access to each Service is granted per svc: in the tailnet policy.
+# Tags and type cannot change once the devices exist: to change them, delete the ProxyGroup and recreate it.
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: ingress-ha
+spec:
+  type: ingress
+  replicas: 2
+  tags:
+    - tag:k8s-ingress-proxy
+  proxyClass: proxy-ingress-ha
+---
+# Pods of the ingress-ha ProxyGroup: at most one per node (spread by hostname, DoNotSchedule), the arm64
+# opt-in as for the other proxies, and the OTLP proxy's requests because the group carries OTLP traffic.
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: proxy-ingress-ha
+spec:
+  statefulSet:
+    pod:
+      # arm64 opt-in (olympus-sdk#707): tailscale/tailscale is a multi-arch index with linux/arm64, so the
+      # replicas may also run on the Mac VMs (taint olympus.io/arch=arm64:NoSchedule).
+      tolerations:
+        - key: olympus.io/arch
+          operator: Equal
+          value: arm64
+          effect: NoSchedule
+      # Only this group's pods count, so the two replicas never share a node while another node they
+      # tolerate has room. nodeTaintsPolicy Honor: nodes the pods do not tolerate do not count.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              tailscale.com/parent-resource-type: proxygroup
+              tailscale.com/parent-resource: ingress-ha
+      tailscaleContainer:
+        resources:
+          requests:
+            cpu: 20m
+            memory: 112Mi
