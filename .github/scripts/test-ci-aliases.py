@@ -16,6 +16,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 WORK = pathlib.Path(tempfile.mkdtemp(prefix="ci-aliases-test."))
 ENV = {**os.environ, "CI_ALIASES_CHARTS": os.environ.get("CI_ALIASES_CHARTS") or str(WORK / "charts")}
 KNOWLEDGE = "arc/helmrelease-scale-set-knowledge.yaml"
+LINUX = "arc/helmrelease-scale-set.yaml"
+GATE = "arc/helmrelease-scale-set-gate.yaml"
 POLICY = "arc/networkpolicy.yaml"
 ALIASES = "ci-aliases/services.yaml"
 LABEL = "olympus.io/ci-no-dns"
@@ -39,17 +41,36 @@ def edit_docs(rel, fn):
     return edit
 
 
-def knowledge(fn):
+def scale_set(rel, fn):
     def apply(d):
         fn(d["spec"]["values"]["template"])
         return d
-    return edit_docs(KNOWLEDGE, apply)
+    return edit_docs(rel, apply)
+
+
+def knowledge(fn):
+    return scale_set(KNOWLEDGE, fn)
+
+
+def every_no_dns_set(fn):
+    """fn on the pod template of every scale set without DNS (the README rollbacks cover all of them)."""
+    def edit(root):
+        for path in sorted((root / "arc").glob("helmrelease-scale-set*.yaml")):
+            d = yaml.safe_load(path.read_text())
+            if d["spec"]["values"]["template"]["spec"].get("dnsPolicy") == "None":
+                scale_set(path.relative_to(root), fn)(root)
+    return edit
 
 
 def fields_out(t):
     for f in ("dnsPolicy", "dnsConfig", "hostAliases"):
         t["spec"].pop(f)
     t["metadata"]["labels"].pop(LABEL)
+
+
+def alias_litellm(t):
+    t["spec"]["hostAliases"].append({"ip": "10.43.0.21", "hostnames": [
+        "litellm.inference.svc.cluster.local", "litellm.inference.svc", "litellm.inference"]})
 
 
 def policy(name, fn):
@@ -99,10 +120,11 @@ def without_knowledge(d):
 
 MUST_PASS = {
     "as committed": [],
-    "rollback: scale-set and policy part only": [knowledge(fields_out), policy("egress-dns", dns_for_all)],
-    "rollback by hand: the four fields only": [knowledge(fields_out)],
+    "rollback: scale-set and policy part only": [every_no_dns_set(fields_out), policy("egress-dns", dns_for_all)],
+    "rollback by hand: the four fields only": [every_no_dns_set(fields_out)],
+    "rollback by hand: one set only (olympus-linux)": [scale_set(LINUX, fields_out)],
     "proxy-outage fallback with the no-DNS fields removed": [
-        policy("egress-dns", dns_and_internet), proxy_env_out, knowledge(fields_out)],
+        policy("egress-dns", dns_and_internet), proxy_env_out, every_no_dns_set(fields_out)],
 }
 MUST_FAIL = {
     "proxy-outage fallback that keeps the no-DNS fields": (
@@ -128,6 +150,15 @@ MUST_FAIL = {
     "egress-dns selects the pods again": ([policy("egress-dns", dns_for_all)], "allows port 53"),
     "egress policy for a target missing": ([policy("egress-litellm-knowledge", lambda d: None)], "no egress policy"),
     "ingress rule for a target missing": ([drop_rule_for_runners], "no ingress policy"),
+    "rollback that keeps one set without DNS": (
+        [scale_set(LINUX, fields_out), scale_set(GATE, fields_out), policy("egress-dns", dns_for_all)],
+        "olympus-knowledge: policy egress-dns allows port 53"),
+    "olympus-linux without the proxy alias": (
+        [scale_set(LINUX, lambda t: t["spec"].pop("hostAliases"))], "olympus-linux: env HTTP_PROXY uses"),
+    "olympus-gate label without dnsPolicy None": (
+        [scale_set(GATE, lambda t: t["spec"].pop("dnsPolicy"))], "olympus-gate: label"),
+    "olympus-gate aliases a target its policies do not allow": (
+        [scale_set(GATE, alias_litellm)], "olympus-gate: no egress policy lets these pods reach litellm"),
     "Flux Kustomization not in the root": (
         [text("kustomization.yaml", "  - flux-kustomizations/ci-aliases.yaml\n", "")], "is not in clusters/olympus"),
 }
