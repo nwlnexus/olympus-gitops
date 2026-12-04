@@ -71,3 +71,23 @@ spec:
       port: 4318
       targetPort: 4318
       protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memory-gateway-ci-alias
+  namespace: memory
+  annotations:
+    olympus.io/alias-of: memory-gateway
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.0.23
+  # Same as ../memory/gateway/gateway.yaml. Port 80 (the executor's MEMORY_URL has no port); the runner pods'
+  # NetworkPolicy and the gateway's ingress admit the pods' port 8080.
+  selector:
+    app.kubernetes.io/name: memory-gateway
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

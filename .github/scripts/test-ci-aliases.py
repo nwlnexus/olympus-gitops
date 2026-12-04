@@ -19,6 +19,7 @@ KNOWLEDGE = "arc/helmrelease-scale-set-knowledge.yaml"
 LINUX = "arc/helmrelease-scale-set.yaml"
 GATE = "arc/helmrelease-scale-set-gate.yaml"
 ARM64 = "arc/helmrelease-scale-set-arm64.yaml"
+KVM = "arc/helmrelease-scale-set-kvm.yaml"
 POLICY = "arc/networkpolicy.yaml"
 ALIASES = "ci-aliases/services.yaml"
 LABEL = "olympus.io/ci-no-dns"
@@ -114,6 +115,14 @@ def drop_rule_for_runners(root):
     edit_docs("inference/networkpolicy.yaml", lambda d: without_knowledge(d))(root)
 
 
+def drop_kvm_rule_for_gateway(root):
+    def apply(d):
+        if d["kind"] == "NetworkPolicy" and d["spec"].get("ingress"):
+            d["spec"]["ingress"] = [r for r in d["spec"]["ingress"] if "ci-kvm" not in str(r)]
+        return d
+    edit_docs("memory/gateway/networkpolicy.yaml", apply)(root)
+
+
 def without_knowledge(d):
     d["spec"]["ingress"] = [r for r in d["spec"].get("ingress", []) if "ci-knowledge" not in str(r)]
     return d
@@ -124,13 +133,14 @@ MUST_PASS = {
     "rollback: scale-set and policy part only": [every_no_dns_set(fields_out), policy("egress-dns", dns_for_all)],
     "rollback by hand: the four fields only": [every_no_dns_set(fields_out)],
     "rollback by hand: one set only (olympus-linux)": [scale_set(LINUX, fields_out)],
+    "rollback by hand: one set only (olympus-kvm)": [scale_set(KVM, fields_out)],
     "proxy-outage fallback with the no-DNS fields removed": [
         policy("egress-dns", dns_and_internet), proxy_env_out, every_no_dns_set(fields_out)],
 }
 MUST_FAIL = {
     "proxy-outage fallback that keeps the no-DNS fields": (
         [policy("egress-dns", dns_and_internet), proxy_env_out], "allows port 53"),
-    "alias address with no Service": ([text(KNOWLEDGE, "ip: 10.43.0.21", "ip: 10.43.0.23")], "is not the clusterIP"),
+    "alias address with no Service": ([text(KNOWLEDGE, "ip: 10.43.0.21", "ip: 10.43.0.29")], "is not the clusterIP"),
     "alias address of another Service": ([text(KNOWLEDGE, "ip: 10.43.0.21", "ip: 10.43.0.20")], "must list exactly"),
     "Service address outside the band": ([text(ALIASES, "10.43.0.22", "10.43.9.22")], "is not a free address"),
     "Service address of kube-dns": ([text(ALIASES, "10.43.0.22", "10.43.0.10")], "is not a free address"),
@@ -158,6 +168,11 @@ MUST_FAIL = {
         [scale_set(LINUX, lambda t: t["spec"].pop("hostAliases"))], "olympus-linux: env HTTP_PROXY uses"),
     "olympus-arm64 without the proxy alias": (
         [scale_set(ARM64, lambda t: t["spec"].pop("hostAliases"))], "olympus-arm64: env HTTP_PROXY uses"),
+    "memory gateway alias port differs": ([text(ALIASES, "      port: 80\n", "      port: 8080\n")], "spec differs"),
+    "olympus-kvm: memory gateway egress policy missing": (
+        [policy("egress-memory-gateway-kvm", lambda d: None)], "olympus-kvm: no egress policy lets these pods reach memory-gateway"),
+    "olympus-kvm: memory gateway ingress rule missing": (
+        [drop_kvm_rule_for_gateway], "olympus-kvm: no ingress policy in memory"),
     "olympus-gate label without dnsPolicy None": (
         [scale_set(GATE, lambda t: t["spec"].pop("dnsPolicy"))], "olympus-gate: label"),
     "olympus-gate aliases a target its policies do not allow": (
