@@ -615,7 +615,7 @@ policy that gives them port 53;
 | `olympus-knowledge` | canary, olympus-gitops#321 | egress proxy, LiteLLM, otel collector |
 | `olympus-linux`, `olympus-gate` | olympus-gitops#327 | egress proxy only (their policies reach nothing else in the cluster) |
 | `olympus-arm64` | #331 | egress proxy only (the Mac VMs reach the alias address like any node) |
-| `olympus-kvm` | this change | egress proxy, LiteLLM, otel collector, memory gateway (alias `memory-gateway-ci-alias`, 10.43.0.23) |
+| `olympus-kvm` | #332 | egress proxy, LiteLLM, otel collector, memory gateway (alias `memory-gateway-ci-alias`, 10.43.0.23) |
 
 When every set has the label, `egress-dns` goes away (its selector then matches no runner pod).
 
