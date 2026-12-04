@@ -16,7 +16,7 @@ Needs PyYAML. Dashboards imported from grafana.com (`gnetId` in grafana-helmrele
 download them first, e.g. https://grafana.com/api/dashboards/1860/revisions/45/download. From this directory's
 parent:
 
-  python3 tests/live_selector_check.py http://obs-prometheus:9090 prometheus-helmrelease.yaml dashboards/*.json 1860.json
+  python3 tests/live_selector_check.py http://obs-prometheus-ha:9090 prometheus-helmrelease.yaml dashboards/*.json 1860.json
 """
 
 import json

@@ -1521,7 +1521,7 @@ spec:
             rules:
               # Native macOS JIT runners on data-hub, mmini-01 and mmini-02 (olympus-sdk#392; not ARC). Each Mac's
               # root LaunchDaemon io.olympus.ci-runner-heartbeat (nix-darwin-hm d.server.ciRunner.heartbeat) pushes
-              # gauges every 60s over OTLP to the otel collector (obs-otlp, pipeline metrics/agents), which
+              # gauges every 60s over OTLP to the otel collector (obs-otlp-ha, pipeline metrics/agents), which
               # remote-writes them here as {job="ci-runner", host_name="<host>"}. Hosts that never reported (not
               # deployed yet) raise nothing: the heartbeat alert only covers hosts seen in the last 7d, the others need
               # a series to exist. No alert on registration age: a JIT runner re-registers only after a job, so an

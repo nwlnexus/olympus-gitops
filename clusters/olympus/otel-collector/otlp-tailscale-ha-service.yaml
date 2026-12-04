@@ -1,7 +1,7 @@
 # Highly available tailnet OTLP ingress for the collector (olympus-sdk#1255, option C): the same backend and
-# ports as otlp-ts (obs-otlp), served by both replicas of the ingress-ha ProxyGroup
+# ports; served by both replicas of the ingress-ha ProxyGroup
 # (tailscale-operator/proxygroup.yaml) as the Tailscale Service svc:obs-otlp-ha with its own address.
-# obs-otlp stays as it is until its clients move. No proxy-class label: the ProxyGroup's own ProxyClass
+# No proxy-class label: the ProxyGroup's own ProxyClass
 # (proxy-ingress-ha) sizes its pods. The tags annotation must stay tag:k8s-ingress-proxy: without it the
 # Service would get tag:k8s, and the broader tag:k8s grants would cover it.
 apiVersion: v1

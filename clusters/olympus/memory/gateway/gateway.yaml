@@ -7,7 +7,7 @@
 #
 # Two replicas of the TypeScript gateway (MCP + REST on :8080, metrics on :9090, never routed).
 # Reachability: ClusterIP Service `memory-gateway` (80 -> 8080, in-cluster and blackbox probe) and
-# the Tailscale LoadBalancer Service `memory-ts` (tailscale-service.yaml, tailnet host `memory`).
+# the Tailscale LoadBalancer Service `memory-ts-ha` (tailscale-ha-service.yaml, tailnet host `memory-ha`).
 # Public path (olympus-sdk#736): the cloudflared tunnel rule for memory.nwlnexus.io points at Service
 # `memory-gateway` (olympus-infra roles/cloudflare-access); networkpolicy.yaml admits the cloudflared pods.
 apiVersion: v1

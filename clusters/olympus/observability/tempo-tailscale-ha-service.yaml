@@ -1,7 +1,7 @@
 # Highly available tailnet OTLP ingress for Tempo (olympus-sdk#1255, option C canary): the same backend and
-# ports as tempo-ts (obs-tempo), served by both replicas of the ingress-ha ProxyGroup
+# ports; served by both replicas of the ingress-ha ProxyGroup
 # (tailscale-operator/proxygroup.yaml) as the Tailscale Service svc:obs-tempo-ha with its own address.
-# obs-tempo stays as it is until its clients move. The tags annotation must stay tag:k8s-ingress-proxy:
+# The tags annotation must stay tag:k8s-ingress-proxy:
 # without it the Service would get tag:k8s, and the broader tag:k8s grants would cover it.
 apiVersion: v1
 kind: Service
