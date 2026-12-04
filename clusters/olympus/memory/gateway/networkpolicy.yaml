@@ -1,5 +1,5 @@
 # Ingress allow rules for the gateway pods. The namespace is default-deny ingress
-# (../networkpolicy.yaml); NetworkPolicies are additive, so this adds five narrow rules.
+# (../networkpolicy.yaml); NetworkPolicies are additive, so this adds six narrow rules.
 # Egress is restricted by `allow-gateway-egress` below (olympus-sdk#736, finding F5 of #458).
 #
 # Postgres needs no change: ../networkpolicy.yaml `allow-store-ingress` already
