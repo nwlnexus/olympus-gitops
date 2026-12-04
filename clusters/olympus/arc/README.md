@@ -578,9 +578,9 @@ all. Anything speaking non-HTTP (ssh, NTP, raw TCP) fails closed under phase 3.
   GCS bucket; needed because Playwright's Chrome for Testing downloads redirect there), the Actions
   `productionresultssa*` storage accounts. The allowlist stops arbitrary hosts and C2 endpoints, not
   exfiltration through these. TLS interception would be needed to restrict paths; not done.
-- *DNS.* Pods of the scale sets with DNS (olympus-arm64 and olympus-kvm) resolve any public name through
-  CoreDNS, so data can leak in DNS queries even under phase 3. Pods without DNS (olympus-knowledge,
-  olympus-linux, olympus-gate) cannot query a resolver; the proxy resolves names for them (olympus-sdk#809,
+- *DNS.* Pods of the scale set with DNS (olympus-kvm) resolve any public name through
+  CoreDNS, so data can leak in DNS queries even under phase 3. Pods without DNS (every other set)
+  cannot query a resolver; the proxy resolves names for them (olympus-sdk#809,
   "No DNS" below).
 - *The executor's LiteLLM path* (olympus-kvm -> `inference` 4000) is an intentional in-cluster exception.
 - *Node IPv6 link-local* is closed at node level, not by these policies (see networkpolicy.yaml).
@@ -614,8 +614,8 @@ policy that gives them port 53;
 | Scale set | No DNS since | In-cluster names (`hostAliases`) |
 |---|---|---|
 | `olympus-knowledge` | canary, olympus-gitops#321 | egress proxy, LiteLLM, otel collector |
-| `olympus-linux`, `olympus-gate` | this change | egress proxy only (their policies reach nothing else in the cluster) |
-| `olympus-arm64` | next | egress proxy only |
+| `olympus-linux`, `olympus-gate` | olympus-gitops#327 | egress proxy only (their policies reach nothing else in the cluster) |
+| `olympus-arm64` | #331 | egress proxy only (the Mac VMs reach the alias address like any node) |
 | `olympus-kvm` | after arm64 | egress proxy, LiteLLM, otel collector, memory gateway (needs its alias Service) |
 
 When every set has the label, `egress-dns` goes away (its selector then matches no runner pod).
@@ -665,7 +665,7 @@ public names are resolved by the proxy.
   with `fail_if_body_not_matches_regexp` per host (`"name":"<host>-[0-9]{14}"[^}]*"status":"online"`)
   and an alert at 15 min. Deliberately NOT the `arc-github-app` key: that one can register runners
   org-wide and stays in the arc namespaces.
-- No DNS for olympus-arm64 and olympus-kvm, then removing `egress-dns` (olympus-sdk#809, "No DNS" above).
+- No DNS for olympus-kvm, then removing `egress-dns` (olympus-sdk#809, "No DNS" above).
 
 ## Notes
 

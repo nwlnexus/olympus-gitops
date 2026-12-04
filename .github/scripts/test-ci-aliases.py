@@ -18,6 +18,7 @@ ENV = {**os.environ, "CI_ALIASES_CHARTS": os.environ.get("CI_ALIASES_CHARTS") or
 KNOWLEDGE = "arc/helmrelease-scale-set-knowledge.yaml"
 LINUX = "arc/helmrelease-scale-set.yaml"
 GATE = "arc/helmrelease-scale-set-gate.yaml"
+ARM64 = "arc/helmrelease-scale-set-arm64.yaml"
 POLICY = "arc/networkpolicy.yaml"
 ALIASES = "ci-aliases/services.yaml"
 LABEL = "olympus.io/ci-no-dns"
@@ -155,6 +156,8 @@ MUST_FAIL = {
         "olympus-knowledge: policy egress-dns allows port 53"),
     "olympus-linux without the proxy alias": (
         [scale_set(LINUX, lambda t: t["spec"].pop("hostAliases"))], "olympus-linux: env HTTP_PROXY uses"),
+    "olympus-arm64 without the proxy alias": (
+        [scale_set(ARM64, lambda t: t["spec"].pop("hostAliases"))], "olympus-arm64: env HTTP_PROXY uses"),
     "olympus-gate label without dnsPolicy None": (
         [scale_set(GATE, lambda t: t["spec"].pop("dnsPolicy"))], "olympus-gate: label"),
     "olympus-gate aliases a target its policies do not allow": (
