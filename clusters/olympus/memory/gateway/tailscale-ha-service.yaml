@@ -1,7 +1,6 @@
-# Highly available tailnet access for the memory gateway (olympus-sdk#1255, option C): the same backend and
-# port as memory-ts (memory), served by both replicas of the ingress-ha ProxyGroup
+# Highly available tailnet access for the memory gateway (olympus-sdk#1255, option C): served by both replicas of the ingress-ha ProxyGroup
 # (../../tailscale-operator/proxygroup.yaml) as the Tailscale Service svc:memory-ha with its own address.
-# memory stays as it is until its clients move. Only the app port is published, as on memory-ts.
+# Only the app port is published.
 # The ProxyGroup pods need their own ingress rule (networkpolicy.yaml). The tags annotation must stay
 # tag:k8s-ingress-proxy: without it the Service would get tag:k8s, and the broader tag:k8s grants would cover it.
 apiVersion: v1

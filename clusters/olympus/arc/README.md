@@ -328,7 +328,7 @@ curl -sS -m 5 -k https://68.134.149.230:443                    # gateway WAN IP 
   `../observability/tests/arc-alerts.test.yaml`.
 - **macOS runners** (data-hub, mmini-01, mmini-02; not ARC). Each Mac's root LaunchDaemon
   `io.olympus.ci-runner-heartbeat` (nix-darwin-hm `d.server.ciRunner.heartbeat`) pushes gauges every 60 s over
-  OTLP/HTTP to `obs-otlp:4318` (`../otel-collector/otlp-tailscale-service.yaml`); the collector's `metrics/agents`
+  OTLP/HTTP to `obs-otlp-ha:4318` (`../otel-collector/otlp-tailscale-ha-service.yaml`); the collector's `metrics/agents`
   pipeline remote-writes them here as `{job="ci-runner", host_name="<host>"}`: `ci_runner_daemon_up` (the loop
   daemon runs), `ci_runner_runner_up` (a registered runner is up, idle or busy),
   `ci_runner_last_registration_timestamp_seconds` and `ci_runner_last_wipe_ok`. Alerts (group `ci-runners-macos`,
@@ -338,7 +338,7 @@ curl -sS -m 5 -k https://68.134.149.230:443                    # gateway WAN IP 
   never reported raise nothing. No alert on registration age: a JIT runner re-registers only after a job, so an idle
   host keeps one registration for days. Dashboard row "macOS runners"; unit tests
   `../observability/tests/macos-runner-alerts.test.yaml`. The minis are `tag:mac-server`, which has no source grant
-  in the tailnet policy, so they cannot reach `obs-otlp` until the owner adds a narrow grant (see "Later").
+  in the tailnet policy, so they cannot reach `obs-otlp-ha` until the owner adds a narrow grant (see "Later").
 - **Code knowledge pack** (olympus-knowledge scale set; olympus-sdk#854). Each `knowledge-pack.yml` job ends by pushing
   gauges over OTLP/HTTP to the in-cluster collector (`egress-otel-knowledge`, TCP 4318); `metrics/agents` remote-writes
   them as `{job="knowledge-pack", repo="<name>"}` (`knowledge_pack_*`, list in olympus-sdk
@@ -655,9 +655,9 @@ public names are resolved by the proxy.
 ## Later (intentionally not included yet)
 
 - macOS runners, beyond the heartbeat (Monitoring above). (1) Tailnet: `tag:mac-server` has no source grant, so
-  mmini-01 and mmini-02 cannot push to `obs-otlp` yet. Narrowest fix, both owner decisions: tag the `otlp-ts`
-  proxy (`tailscale.com/tags`, e.g. `tag:obs-otlp`) and grant `tag:mac-server` -> `tag:obs-otlp` on `tcp:4318`
-  only. Job code cannot use it: the runner user's pf anchor blocks 100.64.0.0/10 and all IPv6 but `::1`.
+  mmini-01 and mmini-02 cannot push to `obs-otlp-ha` yet. Narrowest fix, an owner decision in the tailnet policy: a grant
+  from `tag:mac-server` to the `svc:obs-otlp-ha` Tailscale Service on `tcp:4318` only.
+  Job code cannot use it: the runner user's pf anchor blocks 100.64.0.0/10 and all IPv6 but `::1`.
   (2) The heartbeat runs on the host, so it cannot prove GitHub sees the runner online. For that, a GitHub-side
   probe: a fine-grained PAT (or a separate GitHub App) with only
   **Self-hosted runners: read** on the org, in 1Password, synced by ESO into `observability`, used by a

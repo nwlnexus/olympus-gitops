@@ -20,7 +20,7 @@ spec:
     - name: memory
     # ClusterSecretStore onepassword-connect (ExternalSecrets).
     - name: external-secrets-config
-    # LoadBalancerClass tailscale (Service memory-ts).
+    # LoadBalancerClass tailscale (Service memory-ts-ha).
     - name: tailscale-operator
   healthChecks:
     - apiVersion: apps/v1

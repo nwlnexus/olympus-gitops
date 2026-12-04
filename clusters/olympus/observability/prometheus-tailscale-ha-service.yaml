@@ -1,7 +1,7 @@
 # Highly available tailnet endpoint for the mgmt Prometheus (olympus-sdk#1255, option C): the same backend and
-# port as prometheus-ts (obs-prometheus), served by both replicas of the ingress-ha ProxyGroup
+# port; served by both replicas of the ingress-ha ProxyGroup
 # (tailscale-operator/proxygroup.yaml) as the Tailscale Service svc:obs-prometheus-ha with its own address.
-# obs-prometheus stays as it is until its clients move. The tags annotation must stay tag:k8s-ingress-proxy:
+# The tags annotation must stay tag:k8s-ingress-proxy:
 # without it the Service would get tag:k8s, and the broader tag:k8s grants would cover it.
 apiVersion: v1
 kind: Service

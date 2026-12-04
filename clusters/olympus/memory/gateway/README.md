@@ -8,7 +8,7 @@ sections 5.6, 6.1 and 9. Image: `ghcr.io/nwlnexus/memory-gateway`, built by
 | File | What |
 |---|---|
 | `gateway.yaml` | `ConfigMap/memory-gateway-config`, `Service/memory-gateway` (80 -> 8080), `PodDisruptionBudget`, `Deployment/memory-gateway` (2 replicas) |
-| `tailscale-service.yaml` | `Service/memory-ts`, LoadBalancer class `tailscale`, tailnet host `memory` (port 80 -> 8080). No Funnel |
+| `tailscale-ha-service.yaml` | `Service/memory-ts-ha`, served by the `ingress-ha` ProxyGroup, tailnet host `memory-ha` (port 80 -> 8080). No Funnel |
 | `externalsecret.yaml` | `Secret/memory-gateway`: `DATABASE_URL` (role `memory_gateway`), mounted as a file |
 | `ghcr-pull-externalsecret.yaml` | `Secret/ghcr-pull` (image pull; the package is private) |
 | `networkpolicy.yaml` | `allow-gateway-ingress`: 8080 from the Tailscale proxy pod, the cloudflared pods and the blackbox exporter, 9090 from Prometheus. `allow-gateway-egress`: DNS, Postgres 5432, embedder 8080, TCP 443 to Cloudflare's IPv4 ranges (Access JWKS); each destination's evidence is in the file |
