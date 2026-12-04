@@ -5,6 +5,7 @@ resources:
   - helmrepository.yaml
   - helmrelease.yaml
   - otlp-tailscale-service.yaml
+  - otlp-tailscale-ha-service.yaml
   - helmrelease-logs.yaml
   - helmrelease-audit.yaml
   - prometheus-community-helmrepository.yaml

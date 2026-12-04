@@ -1,5 +1,5 @@
 # Ingress allow rules for the gateway pods. The namespace is default-deny ingress
-# (../networkpolicy.yaml); NetworkPolicies are additive, so this adds four narrow rules.
+# (../networkpolicy.yaml); NetworkPolicies are additive, so this adds six narrow rules.
 # Egress is restricted by `allow-gateway-egress` below (olympus-sdk#736, finding F5 of #458).
 #
 # Postgres needs no change: ../networkpolicy.yaml `allow-store-ingress` already
@@ -28,6 +28,21 @@ spec:
               tailscale.com/managed: "true"
               tailscale.com/parent-resource: memory-ts
               tailscale.com/parent-resource-ns: memory
+      ports:
+        - protocol: TCP
+          port: 8080
+    # App port from the pods of the ingress-ha ProxyGroup (StatefulSet `ingress-ha-*` in ns tailscale,
+    # ../../tailscale-operator/proxygroup.yaml), which front Service `memory-ts-ha` (olympus-sdk#1255). The
+    # operator labels them with the ProxyGroup, not with the Service, so the rule above does not match them.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
+              tailscale.com/parent-resource-type: proxygroup
+              tailscale.com/parent-resource: ingress-ha
       ports:
         - protocol: TCP
           port: 8080

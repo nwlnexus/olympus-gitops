@@ -8,6 +8,7 @@ resources:
   - ghcr-pull-externalsecret.yaml
   - gateway.yaml
   - tailscale-service.yaml
+  - tailscale-ha-service.yaml
   - networkpolicy.yaml
   # Knowledge indexer (olympus-sdk#563): nightly wiki index, runs the gateway image.
   - knowledge-indexer-externalsecret.yaml

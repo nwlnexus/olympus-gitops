@@ -21,6 +21,7 @@ resources:
   - tempo-tailscale-ha-service.yaml
   - loki-tailscale-service.yaml
   - prometheus-tailscale-service.yaml
+  - prometheus-tailscale-ha-service.yaml
   - alertmanager-resend-externalsecret.yaml
   - alertmanager-deadman-externalsecret.yaml
   - litellm-monitor-externalsecret.yaml
