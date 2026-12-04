@@ -79,7 +79,22 @@ spec:
           # NOT olympus.io/ci-runner: the olympus-linux topology spread selects on that
           # label, so gate pods must not count against (or skew) the runner spread.
           olympus.io/ci-gate: "true"
+          # No DNS (olympus-sdk#809): excluded from networkpolicy.yaml egress-dns. Goes together with dnsPolicy
+          # None below (CI: .github/scripts/check-ci-aliases.py).
+          olympus.io/ci-no-dns: "true"
       spec:
+        # No resolver in this pod (olympus-sdk#809): public names are resolved by the egress proxy only, and
+        # the proxy's own name comes from /etc/hosts (this set reaches nothing else in the cluster). Nothing
+        # listens on 127.0.0.1:53, so a lookup of any other name fails at once. Address: ../ci-aliases/services.yaml.
+        dnsPolicy: None
+        dnsConfig:
+          nameservers: ["127.0.0.1"]
+        hostAliases:
+          - ip: 10.43.0.20
+            hostnames:
+              - egress-proxy.ci-egress.svc.cluster.local
+              - egress-proxy.ci-egress.svc
+              - egress-proxy.ci-egress
         # The runner container does not talk to the Kubernetes API in this mode;
         # the chart's service account ("-no-permission") has no RBAC anyway.
         automountServiceAccountToken: false

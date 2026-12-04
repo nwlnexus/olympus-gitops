@@ -39,7 +39,7 @@
 # egress-litellm-knowledge below; matching ingress in ../inference/networkpolicy.yaml). The LiteLLM key
 # that job holds is client `knowledge`, scoped to coder-heavy alone. The same pods may also send OTLP/HTTP run
 # metrics to the otel collector on TCP 4318 (olympus-sdk#854, policy egress-otel-knowledge below).
-# No DNS for pods labelled olympus.io/ci-no-dns (olympus-sdk#809; olympus-knowledge only for now): egress-dns
+# No DNS for pods labelled olympus.io/ci-no-dns (olympus-sdk#809; olympus-knowledge, olympus-linux, olympus-gate): egress-dns
 # does not select them, and no other policy may let them reach port 53 (CI: .github/scripts/check-ci-aliases.py).
 # Rollback (proxy broken, no quick fix): restore the policy egress-dns-and-internet (public internet
 # minus the private ranges, git history of this file) and remove the proxy env from the scale sets
@@ -63,7 +63,8 @@ metadata:
   name: egress-dns
   namespace: arc-runners
 spec:
-  # Pods labelled olympus.io/ci-no-dns have no DNS at all (olympus-sdk#809; canary: olympus-knowledge). A
+  # Pods labelled olympus.io/ci-no-dns have no DNS at all (olympus-sdk#809; olympus-knowledge, olympus-linux and
+  # olympus-gate so far, olympus-arm64 and olympus-kvm next; README "No DNS"). A
   # label of its own, not ci-knowledge, so a job already running on the previous template keeps its DNS.
   podSelector:
     matchExpressions:

@@ -578,9 +578,10 @@ all. Anything speaking non-HTTP (ssh, NTP, raw TCP) fails closed under phase 3.
   GCS bucket; needed because Playwright's Chrome for Testing downloads redirect there), the Actions
   `productionresultssa*` storage accounts. The allowlist stops arbitrary hosts and C2 endpoints, not
   exfiltration through these. TLS interception would be needed to restrict paths; not done.
-- *DNS.* Pods of the scale sets with DNS (all but olympus-knowledge) resolve any public name through CoreDNS,
-  so data can leak in DNS queries even under phase 3. Pods without DNS cannot query a resolver; the proxy
-  resolves names for them (olympus-sdk#809, "No DNS" below; the other sets follow after the canary).
+- *DNS.* Pods of the scale sets with DNS (olympus-arm64 and olympus-kvm) resolve any public name through
+  CoreDNS, so data can leak in DNS queries even under phase 3. Pods without DNS (olympus-knowledge,
+  olympus-linux, olympus-gate) cannot query a resolver; the proxy resolves names for them (olympus-sdk#809,
+  "No DNS" below).
 - *The executor's LiteLLM path* (olympus-kvm -> `inference` 4000) is an intentional in-cluster exception.
 - *Node IPv6 link-local* is closed at node level, not by these policies (see networkpolicy.yaml).
 - *Hosted runners* (release, edge-deploy, Docker jobs) are not covered: they run on GitHub's machines.
@@ -608,7 +609,16 @@ templates and, with phase 3 in place, restoring the network policy `egress-dns-a
 policy that gives them port 53;
 (3) the hosted-runner fallback under "Drain, fallback and removal".
 
-## No DNS (olympus-sdk#809, canary: `olympus-knowledge`)
+## No DNS (olympus-sdk#809)
+
+| Scale set | No DNS since | In-cluster names (`hostAliases`) |
+|---|---|---|
+| `olympus-knowledge` | canary, olympus-gitops#321 | egress proxy, LiteLLM, otel collector |
+| `olympus-linux`, `olympus-gate` | this change | egress proxy only (their policies reach nothing else in the cluster) |
+| `olympus-arm64` | next | egress proxy only |
+| `olympus-kvm` | after arm64 | egress proxy, LiteLLM, otel collector, memory gateway (needs its alias Service) |
+
+When every set has the label, `egress-dns` goes away (its selector then matches no runner pod).
 
 Pods labelled `olympus.io/ci-no-dns` have `dnsPolicy: None` with nameserver 127.0.0.1 (nothing listens
 there) and are not selected by `egress-dns`. The in-cluster names they use are `hostAliases` pointing at
@@ -622,18 +632,24 @@ public names are resolved by the proxy.
 - **What breaks**: a tool that resolves a name itself before using the proxy, or that queries DNS directly
   and skips `/etc/hosts` (Node `dns.resolve*`, c-ares queries). It fails at once with a refused query
   (`EAI_AGAIN`, `ECONNREFUSED`, "Temporary failure in name resolution").
-- **Before merging or rolling back**: drain the set, so no job is cut off. Merge `maxRunners: 0` in
-  `helmrelease-scale-set-knowledge.yaml` ("Drain a scale set" in the Runbook has the immediate form). The owner then
+- **Moving a set to no DNS** needs no drain when its alias Services already exist: a pod keeps the labels it
+  was created with, so a running job keeps `egress-dns` and its resolver, and new pods start without them.
+  Watch the set's first jobs; a failure from a lookup shows as `EAI_AGAIN`, `ENOTFOUND` or "Could not resolve
+  host" for a name that is not on the proxy path.
+- **Before merging a rollback**: drain the set, so no job is cut off. Merge `maxRunners: 0` in
+  its HelmRelease ("Drain a scale set" in the Runbook has the immediate form). The owner then
   runs `kubectl -n arc-runners get ephemeralrunners` (the view role cannot list them) and waits until no
-  olympus-knowledge runner is left; it lists every set on purpose, because a scale-set label on EphemeralRunners
-  is unconfirmed. Afterwards restore `maxRunners: 1`. Known issue #4715 applies: a job queued while the maximum was 0 may stay
+  runner of that set is left; it lists every set on purpose, because a scale-set label on EphemeralRunners
+  is unconfirmed. Afterwards restore the set's `maxRunners`. Known issue #4715 applies: a job queued while the maximum was 0 may stay
   stuck; restart the listener as described there.
-- **Rollback**: (1) revert the PR; this also prunes the alias Services, so drain first. Or, passing the check,
-  (2) Only the scale-set and policy part: remove the label, `dnsPolicy`, `dnsConfig` and `hostAliases`, and
-  set `egress-dns` back to `podSelector: {}`; `ci-aliases` stays. (3) Only those four fields, together.
+- **Rollback**: (1) revert the PR that moved the set (reverting the canary, olympus-gitops#321, also prunes the
+  alias Services, which every set without DNS needs: do not). Or, passing the check, (2) every set at once:
+  remove the label, `dnsPolicy`, `dnsConfig` and `hostAliases` from each, and set `egress-dns` back to
+  `podSelector: {}`; `ci-aliases` stays. (3) One set: only those four fields, together. CI refuses (2) while
+  any set keeps the fields.
   The `arc` Kustomization does not depend on `ci-aliases`.
 - **A stuck runner**: pods created while the alias Services or the proxy were missing can end as failed
-  EphemeralRunners, which count against `maxRunners: 1` and can block the set. Delete the failed one
+  EphemeralRunners, which count against `maxRunners` and can block the set. Delete the failed one
   (`kubectl -n arc-runners delete ephemeralrunner <name>`, see the known issues).
 
 ## Later (intentionally not included yet)
@@ -649,7 +665,7 @@ public names are resolved by the proxy.
   with `fail_if_body_not_matches_regexp` per host (`"name":"<host>-[0-9]{14}"[^}]*"status":"online"`)
   and an alert at 15 min. Deliberately NOT the `arc-github-app` key: that one can register runners
   org-wide and stays in the arc namespaces.
-- No DNS for the other four scale sets (olympus-sdk#809, "No DNS" above).
+- No DNS for olympus-arm64 and olympus-kvm, then removing `egress-dns` (olympus-sdk#809, "No DNS" above).
 
 ## Notes
 
