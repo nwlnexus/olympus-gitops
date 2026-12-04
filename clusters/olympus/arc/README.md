@@ -42,7 +42,7 @@ image by digest, `activeDeadlineSeconds` so a stuck job cannot hold a slot for d
 | `olympus-gate` | the CI gate workflow: a poller (bash, gh, jq) that waits up to 200 min for sibling workflows; automerge and the event-driven gate (olympus-sdk#1141), seconds each | max 16 | 50m, 128Mi, 256Mi ephemeral / 500m, 512Mi, 2Gi; label `olympus.io/ci-gate`, soft spread (maxSkew 2, ScheduleAnyway); deadline 210 min |
 | `olympus-arm64` | arm64 jobs on the Mac-mini VMs (nothing routes there yet; `arm64-runner-smoke.yml` is the first user) | max 2, one per VM | 2 CPU, 4 GiB, 4 GiB ephemeral / 4 CPU, 7 GiB, 15 GiB; label `olympus.io/ci-runner-arm64`, deadline 3 h |
 | `olympus-knowledge` | the code-knowledge pack job (olympus-sdk `knowledge-pack.yml`) | max 1 (fleet-wide serialization of LLM use) | as `olympus-linux`; label `olympus.io/ci-knowledge`, no spread; deadline 2 h |
-| `olympus-kvm` | VM suites (`vm-tests.yml`, `make vm-test`) | max 3, at most 2 per node (spread) | 2 CPU, 4 GiB, 4 GiB ephemeral, `olympus.io/kvm: 1` / 3 CPU, 8 GiB, 15 GiB; label `olympus.io/ci-kvm`, only on nodes labelled `node-restriction.kubernetes.io/kvm-ci=true`, supplemental group 994 (`kvm`); KVM image variant by digest; deadline 2 h |
+| `olympus-kvm` | VM suites (`vm-tests.yml`, `make vm-test`) | max 3, at most 2 per node (spread) | 2 CPU, 4 GiB, 4 GiB ephemeral, `olympus.io/kvm: 1` / 3 CPU, 8 GiB, 15 GiB; label `olympus.io/ci-kvm`, only on nodes labelled `node-restriction.kubernetes.io/kvm-ci=true`, supplemental group 994 (`kvm`); KVM image variant by digest; deadline 3 h |
 
 The gate has its own pool on purpose: if it shared the 3 `olympus-linux` slots, three open
 PRs would each hold a slot while waiting for jobs that can never be scheduled (deadlock).
