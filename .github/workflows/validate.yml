@@ -141,7 +141,7 @@ jobs:
           else
             changed=$(git diff --name-only HEAD^1 HEAD)
             scripts='^\.github/(scripts/(check|test)-ci-aliases\.py|workflows/validate\.yml)$'
-            inputs='^clusters/olympus/((arc|ci-aliases|ci-egress|inference|otel-collector)/|kustomization\.yaml$|flux-kustomizations/ci-aliases\.yaml$)'
+            inputs='^clusters/olympus/((arc|ci-aliases|ci-egress|inference|memory/gateway|otel-collector)/|kustomization\.yaml$|flux-kustomizations/ci-aliases\.yaml$)'
             if grep -qE "$scripts" <<< "$changed"; then check=true; cases=true; fi
             if grep -qE "$inputs" <<< "$changed"; then check=true; fi
           fi

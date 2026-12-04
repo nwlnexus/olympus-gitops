@@ -39,7 +39,7 @@ TAKEN = {"10.43.0.1", "10.43.0.10"}  # kubernetes, kube-dns: not declared in thi
 LABEL = "olympus.io/ci-no-dns"
 ANNOTATION = "olympus.io/alias-of"
 # Directories that declare the original Services. HelmReleases in them are rendered too.
-SOURCES = {"ci-egress": "ci-egress", "inference": "inference", "otel": "otel-collector"}
+SOURCES = {"ci-egress": "ci-egress", "inference": "inference", "otel": "otel-collector", "memory": "memory/gateway"}
 
 errors = []
 
