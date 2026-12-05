@@ -16,7 +16,7 @@ and, with `../kvm-device-plugin/`, #390).
 | `namespace.yaml` | `arc-system` (controller + listeners), `arc-runners` (runner pods of all scale sets, PSA `restricted`) |
 | `priorityclass.yaml` | `ci-runner` and `ci-runner-kvm`, both value -1000, `preemptionPolicy: Never` (below every other workload); two classes only so the quota can scope the KVM budget |
 | `quota.yaml`, `limitrange.yaml` | hard ceilings: total 14 pods; `ci-runners-non-kvm` (olympus-linux + olympus-gate: 12 pods, 8.5 CPU / 17 GiB requests, 20 CPU / 36 GiB limits, no `/dev/kvm`) and `ci-runners-kvm` (3 pods, 6 CPU / 12 GiB requests, 9 CPU / 24 GiB limits, 3 `olympus.io/kvm`; #1241); default requests/limits for every container |
-| `networkpolicy.yaml` | default-deny ingress; runner egress = DNS (except pods labelled `olympus.io/ci-no-dns`, "No DNS" below) + the egress proxy only (no public, cluster, node, LAN or tailnet address directly), plus `egress-litellm-kvm`: pods labelled `olympus.io/ci-kvm` (olympus-kvm only) may reach the `inference` LiteLLM pods on TCP 4000 (executor, olympus-sdk#642), plus `egress-memory-gateway-kvm`: the same pods may reach the memory gateway pods on TCP 8080 (read-only executor frame, olympus-sdk#671), plus `egress-otel-kvm`: the same olympus-kvm pods may reach the standalone otel collector in `otel` on TCP 4318 (routing decision log, olympus-sdk#646), plus `egress-litellm-knowledge`: pods labelled `olympus.io/ci-knowledge` (olympus-knowledge only) may reach the LiteLLM pods on TCP 4000 (olympus-sdk#852), plus `egress-otel-knowledge`: the same olympus-knowledge pods may send their run metrics to the standalone otel collector on TCP 4318 (olympus-sdk#854), plus `egress-ci-egress-proxy`: every runner pod may reach the egress proxy pods in `ci-egress` on TCP 3128 (olympus-sdk#407); controller/listener egress adds the API server only |
+| `networkpolicy.yaml` | default-deny ingress; runner egress = no DNS (every runner pod is labelled `olympus.io/ci-no-dns`, "No DNS" below) + the egress proxy only (no public, cluster, node, LAN or tailnet address directly), plus `egress-litellm-kvm`: pods labelled `olympus.io/ci-kvm` (olympus-kvm only) may reach the `inference` LiteLLM pods on TCP 4000 (executor, olympus-sdk#642), plus `egress-memory-gateway-kvm`: the same pods may reach the memory gateway pods on TCP 8080 (read-only executor frame, olympus-sdk#671), plus `egress-otel-kvm`: the same olympus-kvm pods may reach the standalone otel collector in `otel` on TCP 4318 (routing decision log, olympus-sdk#646), plus `egress-litellm-knowledge`: pods labelled `olympus.io/ci-knowledge` (olympus-knowledge only) may reach the LiteLLM pods on TCP 4000 (olympus-sdk#852), plus `egress-otel-knowledge`: the same olympus-knowledge pods may send their run metrics to the standalone otel collector on TCP 4318 (olympus-sdk#854), plus `egress-ci-egress-proxy`: every runner pod may reach the egress proxy pods in `ci-egress` on TCP 3128 (olympus-sdk#407); controller/listener egress adds the API server only |
 | `../ci-aliases/` | separate Flux app: fixed-address Services for runner pods without DNS (olympus-sdk#809), see "No DNS" below |
 | `../ci-egress/` | separate Flux app: the CI egress forward proxy (squid, 2 replicas), see "Egress proxy" below |
 | `networkpolicy-metrics.yaml` | additive: only the Prometheus server (ns `observability`) may reach the controller and listener pods in `arc-system` on TCP 8080 (metrics, olympus-sdk#392) |
@@ -553,8 +553,8 @@ Staged, because a wrong allowlist breaks all CI:
    `CiEgressDenials`. Direct egress is still open, so a tool that ignores the proxy env still works.
    Distinct hosts: `sum by (host) (count_over_time({k8s_namespace_name="ci-egress"} |= "egress method=" | logfmt [2d]))`.
 3. **Enforced at the network** (2026-11-07, one scale set per PR: olympus-gate #232, olympus-linux #233,
-   olympus-arm64 #234, olympus-kvm #241). Runner egress is DNS (`egress-dns`, not for no-DNS sets) + the proxy
-   (`egress-ci-egress-proxy`) + the LiteLLM exception for olympus-kvm; nothing can bypass the proxy.
+   olympus-arm64 #234, olympus-kvm #241). Runner egress is the proxy
+   (`egress-ci-egress-proxy`; no DNS since olympus-sdk#809) + the LiteLLM exception for olympus-kvm; nothing can bypass the proxy.
 
 **A job fails with a 403 / "CONNECT tunnel failed"**: find the host in Loki
 (`{k8s_namespace_name="ci-egress"} |= "status=403"`, `client=` is the runner pod IP), add the narrowest
@@ -617,10 +617,11 @@ policy that gives them port 53;
 | `olympus-arm64` | #331 | egress proxy only (the Mac VMs reach the alias address like any node) |
 | `olympus-kvm` | #332 | egress proxy, LiteLLM, otel collector, memory gateway (alias `memory-gateway-ci-alias`, 10.43.0.23) |
 
-When every set has the label, `egress-dns` goes away (its selector then matches no runner pod).
+Every set has the label, so the policy `egress-dns` (CoreDNS on port 53 for unlabelled pods) was removed
+(olympus-sdk#809); no arc-runners policy allows port 53.
 
 Pods labelled `olympus.io/ci-no-dns` have `dnsPolicy: None` with nameserver 127.0.0.1 (nothing listens
-there) and are not selected by `egress-dns`. The in-cluster names they use are `hostAliases` pointing at
+there), and no policy lets them reach port 53. The in-cluster names they use are `hostAliases` pointing at
 fixed-address Services in `../ci-aliases/` (Flux Kustomization `ci-aliases`, no `dependsOn` either way);
 public names are resolved by the proxy.
 
@@ -631,9 +632,9 @@ public names are resolved by the proxy.
 - **What breaks**: a tool that resolves a name itself before using the proxy, or that queries DNS directly
   and skips `/etc/hosts` (Node `dns.resolve*`, c-ares queries). It fails at once with a refused query
   (`EAI_AGAIN`, `ECONNREFUSED`, "Temporary failure in name resolution").
-- **Moving a set to no DNS** needs no drain when its alias Services already exist: a pod keeps the labels it
-  was created with, so a running job keeps `egress-dns` and its resolver, and new pods start without them.
-  Watch the set's first jobs; a failure from a lookup shows as `EAI_AGAIN`, `ENOTFOUND` or "Could not resolve
+- **Moving a set to no DNS** (every set is moved now; this applies to a new set or after a rollback) needs
+  no drain when its alias Services already exist and a DNS policy for unlabelled pods is still in place: a
+  running job keeps its resolver, and new pods start without one. Watch the set's first jobs; a failure from a lookup shows as `EAI_AGAIN`, `ENOTFOUND` or "Could not resolve
   host" for a name that is not on the proxy path.
 - **Before merging a rollback**: drain the set, so no job is cut off. Merge `maxRunners: 0` in
   its HelmRelease ("Drain a scale set" in the Runbook has the immediate form). The owner then
@@ -643,9 +644,11 @@ public names are resolved by the proxy.
   stuck; restart the listener as described there.
 - **Rollback**: (1) revert the PR that moved the set (reverting the canary, olympus-gitops#321, also prunes the
   alias Services, which every set without DNS needs: do not). Or, passing the check, (2) every set at once:
-  remove the label, `dnsPolicy`, `dnsConfig` and `hostAliases` from each, and set `egress-dns` back to
-  `podSelector: {}`; `ci-aliases` stays. (3) One set: only those four fields, together. CI refuses (2) while
-  any set keeps the fields.
+  remove the label, `dnsPolicy`, `dnsConfig` and `hostAliases` from each, and restore the policy `egress-dns`
+  from the git history of `networkpolicy.yaml` (with no pod labelled, its selector matches every runner pod);
+  `ci-aliases` stays. (3) One set: only those four fields, together, plus `egress-dns` restored the same way
+  (its selector skips the labelled sets). CI refuses a restored DNS policy that selects a set still keeping
+  the fields.
   The `arc` Kustomization does not depend on `ci-aliases`.
 - **A stuck runner**: pods created while the alias Services or the proxy were missing can end as failed
   EphemeralRunners, which count against `maxRunners` and can block the set. Delete the failed one
@@ -664,7 +667,6 @@ public names are resolved by the proxy.
   with `fail_if_body_not_matches_regexp` per host (`"name":"<host>-[0-9]{14}"[^}]*"status":"online"`)
   and an alert at 15 min. Deliberately NOT the `arc-github-app` key: that one can register runners
   org-wide and stays in the arc namespaces.
-- Removing `egress-dns` (olympus-sdk#809, "No DNS" above).
 
 ## Notes
 

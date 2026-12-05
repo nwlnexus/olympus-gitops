@@ -22,7 +22,7 @@
 # harness uses QEMU user-mode networking inside the pod, so the guest's traffic
 # leaves through the pod's own sockets and is subject to exactly these rules;
 # SSH/HTTP to the guest is on 127.0.0.1 inside the pod). Ingress: denied entirely.
-# Egress (olympus-sdk#407 phase 3, all scale sets): DNS via CoreDNS (egress-dns, not for no-DNS sets, below) and the CI egress
+# Egress (olympus-sdk#407 phase 3, all scale sets): no DNS (below) and the CI egress
 # proxy, squid in `ci-egress` on TCP 3128 (egress-ci-egress-proxy; matching ingress in
 # ../ci-egress/networkpolicy.yaml), nothing else. Public hosts are reached only through the proxy's
 # hostname allowlist (../ci-egress/configmap.yaml); a tool that ignores HTTP(S)_PROXY fails closed.
@@ -39,12 +39,15 @@
 # egress-litellm-knowledge below; matching ingress in ../inference/networkpolicy.yaml). The LiteLLM key
 # that job holds is client `knowledge`, scoped to coder-heavy alone. The same pods may also send OTLP/HTTP run
 # metrics to the otel collector on TCP 4318 (olympus-sdk#854, policy egress-otel-knowledge below).
-# No DNS for pods labelled olympus.io/ci-no-dns (olympus-sdk#809; every set): egress-dns
-# does not select them, and no other policy may let them reach port 53 (CI: .github/scripts/check-ci-aliases.py).
+# No DNS (olympus-sdk#809): every set is labelled olympus.io/ci-no-dns and has no resolver, and no
+# policy here allows port 53 (the old egress-dns policy is gone). CI refuses any policy that lets labelled
+# pods reach port 53 (.github/scripts/check-ci-aliases.py). Restoring DNS for every set (README "No DNS",
+# Rollback): remove the label, dnsPolicy, dnsConfig and hostAliases from each scale set and restore
+# egress-dns from the git history of this file, in one PR.
 # Rollback (proxy broken, no quick fix): restore the policy egress-dns-and-internet (public internet
 # minus the private ranges, git history of this file) and remove the proxy env from the scale sets
 # (README "Egress proxy"). In the same PR remove the label olympus.io/ci-no-dns, dnsPolicy, dnsConfig and
-# hostAliases from the no-DNS scale sets: they have no resolver to fall back to, and CI refuses a policy that
+# hostAliases from every scale set: they have no resolver to fall back to, and CI refuses a policy that
 # gives labelled pods port 53.
 # ---------------------------------------------------------------------------
 apiVersion: networking.k8s.io/v1
@@ -57,39 +60,8 @@ spec:
   policyTypes:
     - Ingress
 ---
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: egress-dns
-  namespace: arc-runners
-spec:
-  # Pods labelled olympus.io/ci-no-dns have no DNS at all (olympus-sdk#809; every set now, README "No DNS";
-  # this policy goes in the next step). A
-  # label of its own, not ci-knowledge, so a job already running on the previous template keeps its DNS.
-  podSelector:
-    matchExpressions:
-      - key: olympus.io/ci-no-dns
-        operator: DoesNotExist
-  policyTypes:
-    - Egress
-  egress:
-    # DNS via CoreDNS only (the kube-dns Service DNATs to these pods).
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
-      ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
----
----
 # olympus-sdk#642: the executor (Claude Code on olympus-kvm) reaches the cluster LiteLLM and
-# nothing else inside the cluster. Additive to egress-dns. kube-proxy DNATs the
+# nothing else inside the cluster. Additive to egress-ci-egress-proxy. kube-proxy DNATs the
 # Service to the pod before policy evaluation, so the pod selector is what matters.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -115,7 +87,7 @@ spec:
           port: 4000
 ---
 # olympus-sdk#852: the code-knowledge pack job (olympus-knowledge scale set) calls coder-heavy on the
-# cluster LiteLLM (spec 2026-11-08-code-knowledge-layer-design §4.4, D3). Additive to egress-dns and
+# cluster LiteLLM (spec 2026-11-08-code-knowledge-layer-design §4.4, D3). Additive to
 # egress-ci-egress-proxy; LiteLLM pods on TCP 4000 only, nothing else inside the cluster.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -219,8 +191,8 @@ spec:
         - protocol: TCP
           port: 8080
 ---
-# olympus-sdk#407: runner pods -> the CI egress proxy (squid, ns ci-egress) on TCP 3128. Additive to
-# egress-dns; with phase 3 this is the runners' only way out. kube-proxy
+# olympus-sdk#407: runner pods -> the CI egress proxy (squid, ns ci-egress) on TCP 3128. With phase 3
+# and no DNS this is the runners' only way out. kube-proxy
 # DNATs the Service to the pod before policy evaluation, so the pod selector is what matters.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

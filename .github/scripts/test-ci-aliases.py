@@ -81,15 +81,34 @@ def policy(name, fn):
     return edit_docs(POLICY, apply)
 
 
-def dns_for_all(d):
-    d["spec"]["podSelector"] = {}
-    return d
+def add_policy(doc):
+    """Append a NetworkPolicy to networkpolicy.yaml, as a rollback that restores one from git history does."""
+    def edit(root):
+        path = root / POLICY
+        path.write_text(path.read_text() + "---\n" + yaml.safe_dump(doc))
+    return edit
 
 
-def dns_and_internet(d):
+def egress_dns(selector):
+    """The egress-dns policy removed in olympus-sdk#809 (git history of networkpolicy.yaml), with a pod selector."""
+    return {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+            "metadata": {"name": "egress-dns", "namespace": "arc-runners"},
+            "spec": {"podSelector": selector, "policyTypes": ["Egress"], "egress": [{
+                "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+                        "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}],
+                "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}]}]}}
+
+
+# As it was before its removal: every runner pod without the label.
+EGRESS_DNS = egress_dns({"matchExpressions": [{"key": LABEL, "operator": "DoesNotExist"}]})
+# The same policy for every runner pod, labelled or not.
+DNS_FOR_ALL = egress_dns({})
+
+
+def dns_and_internet():
     """The egress-dns-and-internet policy named in the proxy-outage fallback (git history of networkpolicy.yaml)."""
+    d = egress_dns({})
     d["metadata"]["name"] = "egress-dns-and-internet"
-    d["spec"]["podSelector"] = {}
     d["spec"]["egress"].append({"to": [{"ipBlock": {"cidr": "0.0.0.0/0", "except": [
         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "127.0.0.0/8"]}}]})
     return d
@@ -130,16 +149,19 @@ def without_knowledge(d):
 
 MUST_PASS = {
     "as committed": [],
-    "rollback: scale-set and policy part only": [every_no_dns_set(fields_out), policy("egress-dns", dns_for_all)],
+    "rollback: scale-set and policy part only": [every_no_dns_set(fields_out), add_policy(EGRESS_DNS)],
+    "rollback: every set, DNS policy for all pods": [every_no_dns_set(fields_out), add_policy(DNS_FOR_ALL)],
+    "egress-dns restored alone (selects no labelled pod)": [add_policy(EGRESS_DNS)],
     "rollback by hand: the four fields only": [every_no_dns_set(fields_out)],
     "rollback by hand: one set only (olympus-linux)": [scale_set(LINUX, fields_out)],
+    "rollback: one set with egress-dns restored (olympus-linux)": [scale_set(LINUX, fields_out), add_policy(EGRESS_DNS)],
     "rollback by hand: one set only (olympus-kvm)": [scale_set(KVM, fields_out)],
     "proxy-outage fallback with the no-DNS fields removed": [
-        policy("egress-dns", dns_and_internet), proxy_env_out, every_no_dns_set(fields_out)],
+        add_policy(dns_and_internet()), proxy_env_out, every_no_dns_set(fields_out)],
 }
 MUST_FAIL = {
     "proxy-outage fallback that keeps the no-DNS fields": (
-        [policy("egress-dns", dns_and_internet), proxy_env_out], "allows port 53"),
+        [add_policy(dns_and_internet()), proxy_env_out], "policy egress-dns-and-internet allows port 53"),
     "alias address with no Service": ([text(KNOWLEDGE, "ip: 10.43.0.21", "ip: 10.43.0.29")], "is not the clusterIP"),
     "alias address of another Service": ([text(KNOWLEDGE, "ip: 10.43.0.21", "ip: 10.43.0.20")], "must list exactly"),
     "Service address outside the band": ([text(ALIASES, "10.43.0.22", "10.43.9.22")], "is not a free address"),
@@ -158,11 +180,13 @@ MUST_FAIL = {
     "environment host not aliased": (
         [env_edit("HTTP_PROXY", lambda v: v.replace("egress-proxy", "other-proxy"))], "not in hostAliases"),
     "NO_PROXY without .svc": ([env_edit("no_proxy", lambda v: v.replace(".svc,.cluster", ".cluster"))], "must list .svc"),
-    "egress-dns selects the pods again": ([policy("egress-dns", dns_for_all)], "allows port 53"),
+    "a DNS policy for every pod is re-added": ([add_policy(DNS_FOR_ALL)], "policy egress-dns allows port 53"),
+    "a DNS policy that selects the label is added": (
+        [add_policy(egress_dns({"matchLabels": {LABEL: "true"}}))], "policy egress-dns allows port 53"),
     "egress policy for a target missing": ([policy("egress-litellm-knowledge", lambda d: None)], "no egress policy"),
     "ingress rule for a target missing": ([drop_rule_for_runners], "no ingress policy"),
     "rollback that keeps one set without DNS": (
-        [scale_set(LINUX, fields_out), scale_set(GATE, fields_out), policy("egress-dns", dns_for_all)],
+        [scale_set(LINUX, fields_out), scale_set(GATE, fields_out), add_policy(DNS_FOR_ALL)],
         "olympus-knowledge: policy egress-dns allows port 53"),
     "olympus-linux without the proxy alias": (
         [scale_set(LINUX, lambda t: t["spec"].pop("hostAliases"))], "olympus-linux: env HTTP_PROXY uses"),
