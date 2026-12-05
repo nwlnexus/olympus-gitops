@@ -642,8 +642,10 @@ public names are resolved by the proxy.
   runner of that set is left; it lists every set on purpose, because a scale-set label on EphemeralRunners
   is unconfirmed. Afterwards restore the set's `maxRunners`. Known issue #4715 applies: a job queued while the maximum was 0 may stay
   stuck; restart the listener as described there.
-- **Rollback**: (1) revert the PR that moved the set (reverting the canary, olympus-gitops#321, also prunes the
-  alias Services, which every set without DNS needs: do not). Or, passing the check, (2) every set at once:
+- **Rollback**: (1) revert the PR that moved the set and, in the same PR, restore the policy `egress-dns` from the
+  git history of `networkpolicy.yaml` (without it the reverted set has no way to reach CoreDNS and every job
+  fails; reverting the canary, olympus-gitops#321, also prunes the alias Services, which every set without
+  DNS needs: do not). Or, passing the check, (2) every set at once:
   remove the label, `dnsPolicy`, `dnsConfig` and `hostAliases` from each, and restore the policy `egress-dns`
   from the git history of `networkpolicy.yaml` (with no pod labelled, its selector matches every runner pod);
   `ci-aliases` stays. (3) One set: only those four fields, together, plus `egress-dns` restored the same way
