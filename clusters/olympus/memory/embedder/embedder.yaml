@@ -145,6 +145,10 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: memory-embedder
+          # Count only this revision's pods: during a rollout the old ReplicaSet's pods would otherwise
+          # balance the count and both new copies could land on one node.
+          matchLabelKeys:
+            - pod-template-hash
       affinity:
         # amd64 only (olympus-sdk#707): text-embeddings-inference publishes linux/amd64 only (this
         # digest is a single-entry index). Required, so lifting the arm64 taint or adding a toleration
