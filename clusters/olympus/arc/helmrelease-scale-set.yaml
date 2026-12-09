@@ -69,6 +69,8 @@ spec:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: ["ALL"]
+        # Listener: off the agent-services onodes (memory + inference, olympus-sdk#567). This is an exclusion,
+        # not a pin: any other node it tolerates qualifies, so one lost node does not strand it (olympus-sdk#1255).
         affinity:
           nodeAffinity:
             requiredDuringSchedulingIgnoredDuringExecution:

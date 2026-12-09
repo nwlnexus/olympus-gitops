@@ -228,6 +228,8 @@ spec:
         app.kubernetes.io/name: system-upgrade-controller
         upgrade.cattle.io/controller: system-upgrade-controller
     spec:
+      # Upstream default, kept: the controller runs on a k3s server. Five servers qualify, so one lost node
+      # does not strand it (olympus-sdk#1255 step 4 review).
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

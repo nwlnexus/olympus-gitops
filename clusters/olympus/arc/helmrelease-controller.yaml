@@ -64,7 +64,8 @@ spec:
       readOnlyRootFilesystem: true   # chart mounts an emptyDir at /tmp
       capabilities:
         drop: ["ALL"]
-    # Controller runs on the onodes (no toleration for naraka-01's management-hub taint).
+    # Off the agent-services onodes (memory + inference, olympus-sdk#567). An exclusion, not a pin: any
+    # other node it tolerates qualifies (olympus-sdk#1255).
     affinity:
       nodeAffinity:
         requiredDuringSchedulingIgnoredDuringExecution:
