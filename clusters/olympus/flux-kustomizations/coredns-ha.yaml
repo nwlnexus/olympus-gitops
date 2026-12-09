@@ -1,0 +1,12 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: coredns-ha
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./clusters/olympus/coredns-ha
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

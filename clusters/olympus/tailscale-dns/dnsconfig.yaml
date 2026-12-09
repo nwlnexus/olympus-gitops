@@ -4,11 +4,23 @@ metadata:
   name: tailscale-dns
 spec:
   nameserver:
+    # Two copies (olympus-sdk#1255 step 3); the operator's DNSConfig has no PDB or spread field, so the
+    # spread is a preferred anti-affinity.
+    replicas: 2
     image:
       repo: tailscale/k8s-nameserver
       tag: stable
     # arm64 opt-in (olympus-sdk#707): tailscale/k8s-nameserver is a multi-arch index with linux/arm64.
     pod:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: nameserver
       tolerations:
         - key: olympus.io/arch
           operator: Equal

@@ -1,0 +1,23 @@
+# Two CoreDNS copies (olympus-sdk#1255 step 3). k3s owns the coredns Deployment (its addon manifest
+# re-applies on server restart) but leaves spec.replicas unset, so the count is held here by an HPA
+# pinned at 2 rather than by editing the k3s manifest. The k3s Deployment already spreads copies by
+# node (topologySpreadConstraints on kubernetes.io/hostname, DoNotSchedule).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: coredns
+  namespace: kube-system
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: coredns
+  minReplicas: 2
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 80

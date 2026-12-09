@@ -27,6 +27,8 @@ spec:
       retries: 3
   values:
     deployment:
+      # Two copies (olympus-sdk#1255 step 3): one node loss must not take ingress down.
+      replicas: 2
       # Was top-level `podAnnotations` (silently ignored by the chart, rejected by
       # the v39+ schema). Bump to force a pod restart.
       podAnnotations:
@@ -44,6 +46,19 @@ spec:
       requests:
         cpu: 10m
         memory: 192Mi
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    # Two copies, spread by node (olympus-sdk#1255 step 3). Soft (ScheduleAnyway), as elsewhere: never
+    # leaves a copy Pending; the descheduler rebalances skew later.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+            app.kubernetes.io/instance: traefik-traefik
     ingressClass:
       enabled: true
       isDefaultClass: true

@@ -14,6 +14,22 @@ spec:
         name: nfs-provisioner
         namespace: nfs-provisioner
   values:
+    # Two copies (olympus-sdk#1255 step 3); the chart's leader election (on by default) keeps one active.
+    replicaCount: 2
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    # The chart has no topologySpreadConstraints value: spread by node with a preferred anti-affinity.
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: nfs-subdir-external-provisioner
+                  release: nfs-provisioner
     nfs:
       server: qnap.nwlnexus.net
       path: /olympus-nfs-data

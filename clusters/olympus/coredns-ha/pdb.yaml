@@ -1,0 +1,11 @@
+# At most one CoreDNS copy evicted at a time (drains, descheduler); olympus-sdk#1255 step 3.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: coredns
+  namespace: kube-system
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      k8s-app: kube-dns
