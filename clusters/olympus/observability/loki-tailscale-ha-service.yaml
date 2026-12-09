@@ -1,6 +1,6 @@
 # Highly available tailnet endpoint for Loki (olympus-sdk#1255): the same backend and port; served by both
 # replicas of the ingress-ha ProxyGroup (tailscale-operator/proxygroup.yaml) as the Tailscale Service
-# svc:obs-loki-ha with its own address. Replaces the one-replica obs-loki proxy (loki-tailscale-service.yaml).
+# svc:obs-loki-ha with its own address. Replaced the one-replica obs-loki proxy (retired, olympus-sdk#1255).
 # The tags annotation must stay tag:k8s-ingress-proxy:
 # without it the Service would get tag:k8s, and the broader tag:k8s grants would cover it.
 apiVersion: v1
