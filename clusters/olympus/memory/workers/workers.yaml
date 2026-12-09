@@ -254,6 +254,10 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: memory-worker-embed
+          # Count only this revision's pods: during a rollout the old ReplicaSet's pods would otherwise
+          # balance the count and both new copies could land on one node.
+          matchLabelKeys:
+            - pod-template-hash
       affinity:
         podAntiAffinity:
           # Spread the two replicas across nodes, but never leave a replica unschedulable
