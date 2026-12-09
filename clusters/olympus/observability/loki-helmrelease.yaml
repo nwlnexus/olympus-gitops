@@ -23,6 +23,9 @@ spec:
       retries: 3
   values:
     # Single-binary mode — right scale for a homelab; chunks on QNAP S3.
+    # One copy, by owner decision (olympus-sdk#1255, 2026-12-09): the WAL is on a ReadWriteOnce qnap-iscsi
+    # volume and replication_factor is 1, so a second copy needs simple-scalable mode (olympus-sdk#1271). A
+    # drain moves it with a short ingest gap (agents retry); a dead node is recovered with the dead-node runbook.
     deploymentMode: SingleBinary
     loki:
       auth_enabled: false
