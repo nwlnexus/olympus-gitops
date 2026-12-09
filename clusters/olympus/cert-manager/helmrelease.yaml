@@ -16,6 +16,22 @@ spec:
   values:
     crds:
       enabled: true
+    # Controller and cainjector use leader election, so the second copy is a warm standby; the webhook
+    # serves from both copies.
+    replicaCount: 2
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    # Two copies, spread by node (olympus-sdk#1255 step 3). Soft (ScheduleAnyway), as elsewhere: never
+    # leaves a copy Pending; the descheduler rebalances skew later.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/instance: cert-manager
+            app.kubernetes.io/component: controller
     # arm64 opt-in (olympus-sdk#707): the image is a multi-arch index with linux/arm64, so this pod may also
     # run on the Mac VMs (taint olympus.io/arch=arm64:NoSchedule). No arch preference: requests,
     # LeastAllocated scoring and the descheduler place it.
@@ -30,6 +46,20 @@ spec:
         cpu: 10m
         memory: 112Mi
     cainjector:
+      replicaCount: 2
+      podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 1
+      # Two copies, spread by node (olympus-sdk#1255 step 3). Soft (ScheduleAnyway), as elsewhere: never
+      # leaves a copy Pending; the descheduler rebalances skew later.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: cert-manager
+              app.kubernetes.io/component: cainjector
       tolerations:
         - key: olympus.io/arch
           operator: Equal
@@ -40,6 +70,20 @@ spec:
           cpu: 10m
           memory: 128Mi
     webhook:
+      replicaCount: 2
+      podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 1
+      # Two copies, spread by node (olympus-sdk#1255 step 3). Soft (ScheduleAnyway), as elsewhere: never
+      # leaves a copy Pending; the descheduler rebalances skew later.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: cert-manager
+              app.kubernetes.io/component: webhook
       tolerations:
         - key: olympus.io/arch
           operator: Equal

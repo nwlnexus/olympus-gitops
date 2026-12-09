@@ -11,6 +11,7 @@ resources:
   - flux-kustomizations/cert-manager-config.yaml
   - flux-kustomizations/external-dns.yaml
   - flux-kustomizations/cloudflared.yaml
+  - flux-kustomizations/coredns-ha.yaml
   - flux-kustomizations/nfs-provisioner.yaml
   - flux-kustomizations/whoami.yaml
   - flux-kustomizations/tailscale-operator.yaml
