@@ -133,15 +133,16 @@ spec:
           operator: Equal
           value: agent-services
           effect: NoSchedule
-      # Spread by node, hard (olympus-sdk#1255 step 4). The descheduler never evicts in namespace memory, so a
-      # soft spread that collapsed onto one node after a node loss stayed there and left both copies on one
-      # node. nodeTaintsPolicy Honor: a node the pods do not tolerate (unreachable, out-of-service, NoSchedule)
-      # does not count, so a lost node does not leave the replacement Pending.
+      # Spread by node, hard (olympus-sdk#1255 step 4). Only the two agent-services onodes qualify, and the
+      # descheduler never evicts in namespace memory, so copies that once share a node stay there.
+      # nodeTaintsPolicy Ignore (unlike the other memory Deployments): a cordoned, unreachable or dead node
+      # still counts, so its replacement waits Pending instead of joining the other copy, and schedules back
+      # onto that node by itself when it returns. One copy runs meanwhile, as it would anyway.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
-          nodeTaintsPolicy: Honor
+          nodeTaintsPolicy: Ignore
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: memory-embedder
