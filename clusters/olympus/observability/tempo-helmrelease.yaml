@@ -22,6 +22,9 @@ spec:
     remediation:
       retries: 3
   values:
+    # One copy, by owner decision (olympus-sdk#1255, 2026-12-09): the WAL is on a ReadWriteOnce qnap-iscsi
+    # volume, so a second copy needs a scalable mode on the object storage (olympus-sdk#1271). A drain moves it
+    # with about 1.5 minutes without trace ingest; a dead node is recovered with the dead-node runbook.
     tempo:
       resources:
         # Memory from the 7-day max working set x 1.2 (Go, spiky), docs/sizing/2026-11-01-requests.md.

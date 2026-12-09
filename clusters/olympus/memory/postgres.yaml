@@ -2,6 +2,11 @@
 # (spec 5.2). Single instance. State: 50Gi `qnap-iscsi` PVC (allowVolumeExpansion,
 # reclaimPolicy Retain: the PV survives deletion of the PVC/StatefulSet).
 #
+# One copy, by owner decision (olympus-sdk#1255, 2026-12-09): the volume is ReadWriteOnce with one writer,
+# so a second copy needs replication, tracked in olympus-sdk#1271. A drain moves it with about 2 minutes of
+# downtime for the memory service; a dead node is recovered with the dead-node runbook
+# (olympus-sdk docs/runbooks/2026-12-04-dead-node-recovery.md).
+#
 # Scheduling: pinned to the agent-services onodes (olympus-sdk#567, owner decision
 # 2026-10-28; kept when the stateless memory workloads spread, #707) with nodeSelector `olympus.io/role: agent-services` plus the matching
 # NoSchedule toleration. The PVC is qnap-iscsi RWO with no PV node affinity (Trident runs
