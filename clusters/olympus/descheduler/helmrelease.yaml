@@ -139,8 +139,14 @@ spec:
                 nodeFit: true
                 minPodAge: 15m
                 podProtections:
+                  # The memory Deployments mount emptyDir scratch only (/tmp, the embedder's model copy that
+                  # any reschedule fetches again), so the default local-storage protection would hide every one
+                  # of them from this profile. In exchange, only pods covered by a PDB are evicted.
+                  defaultDisabled:
+                    - PodsWithLocalStorage
                   extraEnabled:
                     - PodsWithPVC
+                    - PodsWithoutPDB
                   config:
                     PodsWithPVC:
                       protectedStorageClasses:
