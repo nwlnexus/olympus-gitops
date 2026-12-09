@@ -18,7 +18,6 @@ resources:
   - loki-rules-postgres.yaml
   - tempo-helmrelease.yaml
   - tempo-tailscale-ha-service.yaml
-  - loki-tailscale-service.yaml
   - loki-tailscale-ha-service.yaml
   - prometheus-tailscale-ha-service.yaml
   - alertmanager-resend-externalsecret.yaml
