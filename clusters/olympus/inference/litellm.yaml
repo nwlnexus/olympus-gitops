@@ -134,12 +134,13 @@ spec:
               value: INFO
             - name: LITELLM_CLIENT_KEYS_DIR
               value: /etc/litellm/client-keys
-            # client -> aliases it may call (custom_auth.py). The executor calls the tier aliases (olympus-sdk#646)
+            # client -> aliases it may call (custom_auth.py). `cloudflare-os` (olympus-os W3) gets tier-light and
+            # tier-medium only: tier-heavy shares the coder-heavy process with the knowledge job. The executor calls the tier aliases (olympus-sdk#646)
             # and keeps the coder-* names it resolves to. A client also needs a key file in
             # Secret litellm-client-keys (or litellm-executor-key for `executor`, #642: optional,
             # absent until the owner adds the 1Password field; then 401 for that client only).
             - name: LITELLM_CLIENT_SCOPES
-              value: '{"memory-workers": ["memory-extract"], "executor": ["coder-light", "coder-medium", "coder-heavy", "tier-light", "tier-medium", "tier-heavy"], "knowledge": ["coder-heavy"], "monitor": ["memory-extract", "coder-light", "coder-medium", "coder-heavy", "tier-light", "tier-medium", "tier-heavy"]}'
+              value: '{"memory-workers": ["memory-extract"], "executor": ["coder-light", "coder-medium", "coder-heavy", "tier-light", "tier-medium", "tier-heavy"], "knowledge": ["coder-heavy"], "cloudflare-os": ["tier-light", "tier-medium"], "monitor": ["memory-extract", "coder-light", "coder-medium", "coder-heavy", "tier-light", "tier-medium", "tier-heavy"]}'
             # client -> the only routes it may call (custom_auth.py). `monitor` (olympus-sdk#649,
             # the blackbox /v1/models probe) lists models and nothing else: it holds the aliases in
             # its scope so the list is complete, but cannot run inference.
@@ -149,7 +150,7 @@ spec:
             # starve other A9 clients. Counted per replica (no shared cache; 2 replicas), so the
             # cluster-wide ceiling is up to 2x these values.
             - name: LITELLM_CLIENT_LIMITS
-              value: '{"executor": {"rpm": 60, "parallel": 3}, "knowledge": {"rpm": 30, "parallel": 1}}'
+              value: '{"executor": {"rpm": 60, "parallel": 3}, "knowledge": {"rpm": 30, "parallel": 1}, "cloudflare-os": {"rpm": 60, "parallel": 3}}'
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:
@@ -210,8 +211,8 @@ spec:
         - name: config
           configMap:
             name: litellm-config
-        # One directory of key files from four Secrets (projected). litellm-executor-key,
-        # litellm-monitor-key and litellm-knowledge-key (olympus-sdk#852) are optional: pods start and keep serving the other clients while it does not exist.
+        # One directory of key files from five Secrets (projected). litellm-executor-key,
+        # litellm-monitor-key, litellm-knowledge-key (olympus-sdk#852) and litellm-cloudflare-os-key (olympus-os W3) are optional: pods start and keep serving the other clients while it does not exist.
         - name: client-keys
           projected:
             sources:
@@ -225,6 +226,9 @@ spec:
                   optional: true
               - secret:
                   name: litellm-knowledge-key
+                  optional: true
+              - secret:
+                  name: litellm-cloudflare-os-key
                   optional: true
         - name: tmp
           emptyDir:

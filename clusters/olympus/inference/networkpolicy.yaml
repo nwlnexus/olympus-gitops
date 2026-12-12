@@ -4,7 +4,10 @@
 #                 blackbox exporter (probe /health/readiness) and the #197 executor (olympus-kvm
 #                 runner pods: ns arc-runners, label olympus.io/ci-kvm; olympus-sdk#642, matching
 #                 egress in ../arc/networkpolicy.yaml) and the code-knowledge job (olympus-knowledge runner
-#                 pods: label olympus.io/ci-knowledge; olympus-sdk#852, egress-litellm-knowledge there).
+#                 pods: label olympus.io/ci-knowledge; olympus-sdk#852, egress-litellm-knowledge there), and the
+#                 cloudflared pods (ns cloudflared): the public path https://llm.nwlnexus.io behind Access
+#                 (service token only) for Cloudflare OS (olympus-os W3). The tunnel rule points straight at
+#                 Service litellm (olympus-infra roles/cloudflare-access), not through Traefik.
 #                 Other clients get a rule when they exist.
 #   egress        DNS (kube-system) and the two llama-server backends on the tailnet: the A9
 #                 100.89.177.55 on 8081-8082 and 8084-8085 (coder-medium, dedicated coder-heavy;
@@ -83,6 +86,16 @@ spec:
           podSelector:
             matchLabels:
               olympus.io/ci-knowledge: "true"
+      ports:
+        - protocol: TCP
+          port: 4000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflared
+          podSelector:
+            matchLabels:
+              app: cloudflared
       ports:
         - protocol: TCP
           port: 4000
