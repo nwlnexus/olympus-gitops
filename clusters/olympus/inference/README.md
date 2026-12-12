@@ -8,8 +8,8 @@ data-hub 27B fallbacks: they served 0 requests in 7 days).
 |---|---|---|---|
 | `memory-extract` | `:8081` qwen3.6-27b | none | memory workers |
 | `coder-heavy` | `:8085` qwen3.6-27b-coder (own process, 64k) | none | #197 executor (olympus-kvm runners; key pending, #642), code-knowledge job (olympus-knowledge runner, #852) |
-| `coder-medium` | `:8084` qwen3.6-35b-a3b (MoE, 3B active, 64k) | none | #197 executor (olympus-kvm runners; key pending, #642) |
-| `coder-light` | `:8082` qwen3.5-9b | `:8082` qwen2.5-7b-instruct (`coder-light-datahub`, fallback only) | #197 executor (olympus-kvm runners; key pending, #642) |
+| `coder-medium` | `:8084` qwen3.6-35b-a3b (MoE, 3B active, 64k) | none | #197 executor (olympus-kvm runners; key pending, #642), Cloudflare OS as `tier-medium` (olympus-os W3) |
+| `coder-light` | `:8082` qwen3.5-9b | `:8082` qwen2.5-7b-instruct (`coder-light-datahub`, fallback only) | #197 executor (olympus-kvm runners; key pending, #642), Cloudflare OS as `tier-light` (olympus-os W3) |
 
 Tier aliases (olympus-sdk#646, `router_settings.model_group_alias`): `tier-light` -> `coder-light`, `tier-medium` ->
 `coder-medium`, `tier-heavy` -> `coder-heavy`. They are the routing policy's tiers (olympus-sdk `config/routing-policy.yaml`);
@@ -23,9 +23,12 @@ Not here: `memory-embed` (the gateway and workers embed through `memory/embedder
 | `custom_auth.py` | per-client keys without a database (absorbs olympus-sdk#490) |
 | `litellm.yaml` | `Service/litellm` (:4000), `PodDisruptionBudget/litellm`, `Deployment/litellm` (2 replicas, spread across nodes incl. the arm64 Mac VMs, olympus-sdk#707) |
 | `externalsecret.yaml` | `Secret/litellm` (master key) and `Secret/litellm-client-keys` (one file per client) |
-| `networkpolicy.yaml` | default deny; in: memory-worker-extract, Prometheus, blackbox; out: CoreDNS, the A9 on 8081-8082 and 8084-8085, data-hub on 8082 only |
+| `networkpolicy.yaml` | default deny; in: memory-worker-extract, Prometheus, blackbox, runner pods, cloudflared (public path); out: CoreDNS, the A9 on 8081-8082 and 8084-8085, data-hub on 8082 only |
 
-URL for clients: `http://litellm.inference.svc:4000/v1`.
+URL for clients: `http://litellm.inference.svc:4000/v1`. Public path for Cloudflare OS only (olympus-os W3):
+`https://llm.nwlnexus.io/v1`, a cloudflared tunnel rule straight to Service `litellm` behind the Access application
+`litellm` (olympus-infra `roles/cloudflare-access`), which admits only the service token `cloudflare-os-llm` (no human
+policy). A caller needs both the Access headers and its LiteLLM key.
 
 ## Routing, retries, timeouts
 
@@ -59,10 +62,15 @@ executor (`LITELLM_CLIENT_LIMITS`): 60 requests/min and 3 parallel requests per 
 `knowledge-key` (#852): client `knowledge`, the code-knowledge pack job on the `olympus-knowledge` runner (scope
 `coder-heavy` only, 30 requests/min and 1 parallel per replica); ExternalSecret `litellm-knowledge-key`, optional in the
 projected volume like the executor key. The job reads the same value from `CI/litellm-knowledge` field `credential`.
+`cloudflare-os-key` (olympus-os W3): client `cloudflare-os`, Cloudflare OS at os.nwlnexus.io through `https://llm.nwlnexus.io`
+(scope `tier-light` and `tier-medium` only: `tier-heavy` shares the coder-heavy process with the knowledge job; 60
+requests/min and 3 parallel per replica, like the executor); ExternalSecret `litellm-cloudflare-os-key`, optional in the
+projected volume. The owner pastes the same value into the model's API token in Cloudflare OS.
 
 Who may call LiteLLM (ingress 4000): memory workers (`memory`), Prometheus and blackbox (`observability`), `olympus-kvm`
 runner pods (`arc-runners`, label `olympus.io/ci-kvm`; executor scope `coder-*` and `tier-*` only), `olympus-knowledge`
-runner pods (`arc-runners`, label `olympus.io/ci-knowledge`; scope `coder-heavy` only, #852).
+runner pods (`arc-runners`, label `olympus.io/ci-knowledge`; scope `coder-heavy` only, #852), the cloudflared pods
+(`cloudflared`, label `app: cloudflared`; the public path above, olympus-os W3; scope by key: `cloudflare-os`).
 For a rotation, add a file `<client>.<suffix>` (for example `memory-workers.previous`) to the Secret: `custom_auth.py`
 accepts it as a second key of the same client until it is removed.
 
