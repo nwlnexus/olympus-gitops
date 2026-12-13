@@ -1,19 +1,27 @@
-# Postgres 16 + pgvector for episodes, facts, embeddings and the capture queue
-# (spec 5.2). Single instance. State: 50Gi `qnap-iscsi` PVC (allowVolumeExpansion,
-# reclaimPolicy Retain: the PV survives deletion of the PVC/StatefulSet).
+# The memory database's client Service, and the retired single-instance StatefulSet.
 #
-# One copy, by owner decision (olympus-sdk#1255, 2026-12-09): the volume is ReadWriteOnce with one writer,
-# so a second copy needs replication, tracked in olympus-sdk#1271. A drain moves it with about 2 minutes of
-# downtime for the memory service; a dead node is recovered with the dead-node runbook
-# (olympus-sdk docs/runbooks/2026-12-04-dead-node-recovery.md).
+# Since the cutover (olympus-sdk#1271, PR P3b; runbook olympus-sdk
+# docs/runbooks/2026-12-1271-postgres-cutover.md) the database is the CloudNativePG Cluster `memory-pg`
+# (memory-pg.yaml): two instances on node-local disks, synchronous replication. The ClusterIP Service
+# `postgres` below selects that Cluster's current primary, so every client keeps the same host
+# (`postgres.memory.svc:5432`): the four DATABASE_URL ExternalSecrets, `PGHOST=postgres` in the migrate Job and
+# the backup CronJob, the CronJobs' wait-for-postgres checks and the blackbox probe. When CNPG switches or fails
+# over, it moves the `cnpg.io/instanceRole: primary` label and the Service follows. `targetPort` is the number
+# 5432: the CNPG pods name the port `postgresql`, the StatefulSet's pod named it `postgres`, and the number
+# works for both (rollback).
 #
-# Scheduling: pinned to the agent-services onodes (olympus-sdk#567, owner decision
-# 2026-10-28; kept when the stateless memory workloads spread, #707) with nodeSelector `olympus.io/role: agent-services` plus the matching
-# NoSchedule toleration. The PVC is qnap-iscsi RWO with no PV node affinity (Trident runs
-# on every node), so moving nodes is a detach/attach: a brief outage, not a data move.
+# StatefulSet `postgres` stays in git at `replicas: 0` for the 14-day rollback window (design "Rollback"). Its
+# claim `data-postgres-0` (50Gi `qnap-iscsi`, PV reclaim Retain) is kept: persistentVolumeClaimRetentionPolicy is
+# Retain/Retain on the live object, so scaling to 0 detaches the volume and deletes nothing. Rollback before
+# the writers restart: point the Service back (selector `app.kubernetes.io/name: postgres`) and set replicas 1.
+# After the window a PR removes the StatefulSet, `postgres-headless` and `allow-store-ingress`, and the owner
+# deletes the claim, the PV and the LUN (PR P5).
 #
-# Reachability: ClusterIP `postgres` for clients, headless `postgres-headless` for the
-# StatefulSet identity. No Ingress/Tailscale/Cloudflare object exists for it.
+# `postgres-headless` is the StatefulSet's identity only. It has no endpoints at 0 replicas; `memory-pg` names
+# `postgres-0.postgres-headless` as its import source, which is read once at bootstrap and never again.
+#
+# The old pod's scheduling (agent-services onodes, olympus-sdk#567) and the retired notes on a single copy
+# (olympus-sdk#1255) apply only if the StatefulSet is scaled back up for a rollback.
 apiVersion: v1
 kind: Service
 metadata:
@@ -39,12 +47,16 @@ metadata:
     app.kubernetes.io/name: postgres
 spec:
   type: ClusterIP
+  # The primary of Cluster `memory-pg`. CNPG keeps exactly one pod labelled primary and moves the label on a
+  # switchover or failover. Same selector as CNPG's own `memory-pg-rw` Service; this one keeps the name every
+  # client already uses.
   selector:
-    app.kubernetes.io/name: postgres
+    cnpg.io/cluster: memory-pg
+    cnpg.io/instanceRole: primary
   ports:
     - name: postgres
       port: 5432
-      targetPort: postgres
+      targetPort: 5432
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -54,7 +66,8 @@ metadata:
   labels:
     app.kubernetes.io/name: postgres
 spec:
-  replicas: 1
+  # Retired by the cutover (olympus-sdk#1271 P3b); kept at 0 with its claim for the 14-day rollback window.
+  replicas: 0
   serviceName: postgres-headless
   selector:
     matchLabels:

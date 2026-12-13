@@ -20,6 +20,11 @@ spec:
   policyTypes:
     - Ingress
 ---
+# The StatefulSet's pod (`app.kubernetes.io/name: postgres`). Since the cutover (olympus-sdk#1271 P3b) the
+# StatefulSet is at 0 replicas and this policy selects nothing; it stays for the 14-day rollback window (scale
+# back to 1) and is removed with the StatefulSet in P5. The CNPG instances have the same rules in
+# cnpg-networkpolicy.yaml (`allow-cnpg-ingress`).
+#
 # Postgres (5432) accepts connections only from
 #   - any pod in this namespace (gateway, workers, migration Job, backup CronJobs), and
 #   - the blackbox-exporter in `observability` (tcp_connect probes, see

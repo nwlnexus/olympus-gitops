@@ -131,8 +131,8 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    # The StatefulSet's pod today; the CloudNativePG `memory-pg` instances after the cutover (olympus-sdk#1271).
-    # The `postgres` Service selects one or the other; both peers are listed so the switch needs no policy change.
+    # The CloudNativePG `memory-pg` instances (the `postgres` Service selects their primary since the cutover,
+    # olympus-sdk#1271 P3b), and the retired StatefulSet's pod, kept for the rollback window (removed in P5).
     - to:
         - podSelector:
             matchLabels:

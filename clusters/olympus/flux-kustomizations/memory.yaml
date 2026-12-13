@@ -14,14 +14,18 @@ spec:
   dependsOn:
     # ClusterSecretStore onepassword-connect (ExternalSecret memory-stores).
     - name: external-secrets-config
-    # StorageClass qnap-iscsi (database PVC).
+    # StorageClass qnap-iscsi (the retired StatefulSet's claim, kept for the rollback window; drop with it in P5).
     - name: qnap-storage
     # StorageClass qnap-nfs (backup PVC).
     - name: nfs-provisioner
     # CloudNativePG CRDs and StorageClass local-path-retain (Postgres Cluster objects, olympus-sdk#1271).
     - name: cnpg-system
+  # The database is the CloudNativePG Cluster `memory-pg` since the cutover (olympus-sdk#1271 P3b); the
+  # StatefulSet `postgres` is at 0 replicas and no longer a health signal. The Cluster's `Ready` condition is
+  # True while CNPG reports it healthy; during a switchover or with an instance away it is False for a while,
+  # which holds back `memory-gateway` and `memory-workers` (dependsOn) the same way a NotReady StatefulSet did.
   healthChecks:
-    - apiVersion: apps/v1
-      kind: StatefulSet
-      name: postgres
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: memory-pg
       namespace: memory

@@ -8,8 +8,9 @@ own manifests and Flux Kustomizations.
 
 | Object | What |
 |---|---|
-| `StatefulSet/postgres` | Postgres 16 + pgvector (`pgvector/pgvector:pg16`, pinned by digest), database `memory`, 50Gi `qnap-iscsi` PVC `data-postgres-0` |
-| `Service/postgres` | ClusterIP, port 5432. `postgres-headless` is the StatefulSet identity. Nothing exposes it outside the cluster |
+| `Cluster/memory-pg` | The database: CloudNativePG, 2 instances (Postgres 16 + pgvector, image pinned by digest), synchronous replication, 20Gi `local-path-retain` each. See "CloudNativePG" below |
+| `Service/postgres` | ClusterIP, port 5432, selects the `memory-pg` primary. The host every client uses. Nothing exposes it outside the cluster |
+| `StatefulSet/postgres` | Retired by the cutover (olympus-sdk#1271): `replicas: 0`, 50Gi `qnap-iscsi` PVC `data-postgres-0` kept for the rollback window. `postgres-headless` is its identity |
 | `Job/memory-migrate` + `migrations/` | Versioned, idempotent SQL applied in order, ledger in `memory.schema_migrations` |
 | `CronJob/postgres-backup` | Nightly 03:00 UTC to PVC `memory-backups` (10Gi, `qnap-nfs`), 14 kept |
 | `ExternalSecret/memory-stores` | Credentials from 1Password |
@@ -30,8 +31,10 @@ pinned to the agent-services onodes, olympus-sdk#567):
   node, the Mac VMs included, is `tag:k8s` on the tailnet.
 - **The backup CronJob spreads too, the Mac VMs included:** its `memory-backups` PVC is qnap-nfs, and the
   VMs have had the NFS client (nfs-common, node-prereqs) since olympus-infra#128.
-- **Still pinned** (nodeSelector `olympus.io/role: agent-services` plus the toleration): Postgres
-  (stateful, qnap-iscsi RWO; a move is a detach/attach) and the embedder (amd64-only image).
+- **Still pinned** (nodeSelector `olympus.io/role: agent-services` plus the toleration): the embedder
+  (amd64-only image).
+- **Postgres (`memory-pg`):** amd64 only, one instance per node, the agent-services onodes preferred. Each
+  instance stays with its node's disk; the `postgres` Service follows the primary.
 `Job/memory-migrate` is not pinned: it is a short-lived client, and changing its template would
 force a re-run.
 
@@ -50,9 +53,11 @@ Create it before the PR is merged. Until it exists the Secret `memory-stores` do
 the StatefulSet waits in `CreateContainerConfigError`, and the `memory` Flux Kustomization
 stays not-Ready (nothing depends on it).
 
-`POSTGRES_PASSWORD` is only read when Postgres initialises an empty data directory. To rotate
-the Postgres password later: change the 1Password field, then
-`kubectl -n memory exec postgres-0 -- psql -U postgres -c "ALTER ROLE postgres PASSWORD '<new>'"`
+To rotate the `postgres` superuser password: change the 1Password field and wait for the ExternalSecrets
+`memory-stores` and `memory-pg-superuser` to refresh (or force-sync both). CloudNativePG applies the new
+password from `memory-pg-superuser` itself; the migrate Job and the backup CronJob read the same field from
+`memory-stores`. (The retired StatefulSet read `POSTGRES_PASSWORD` only when it initialised an empty data
+directory.)
 
 ## Adding a migration
 
@@ -185,13 +190,13 @@ from the Secret `memory-stores` (keys `gateway-db-password` and `worker-db-passw
   exist, the next ExternalSecret refresh (hourly, or
   `kubectl -n memory annotate externalsecret memory-stores force-sync=$(date +%s) --overwrite`)
   creates the keys and the kubelet starts the pod by itself. The stores are unaffected; the
-  `memory` Kustomization only health-checks the StatefulSets.
+  `memory` Kustomization only health-checks the Cluster `memory-pg`.
 - **Rotating a role password:** change the 1Password field, wait for the Secret to refresh,
   then re-run the Job (`kubectl -n memory delete job memory-migrate`, then
   `flux reconcile kustomization memory -n flux-system`). Running pods that use the old password
   keep working until they reconnect; restart them afterwards.
 - To log in as a role from inside the cluster, for example to test grants:
-  `kubectl -n memory exec -it postgres-0 -- psql -h postgres -U memory_gateway -d memory`
+  `kubectl -n memory exec -it "$(kubectl -n memory get pod -l cnpg.io/cluster=memory-pg,cnpg.io/instanceRole=primary -o name)" -c postgres -- psql -h postgres -U memory_gateway -d memory`
   (`-h postgres` forces TCP password authentication; type the password at the prompt rather
   than putting it on a command line).
 
@@ -241,30 +246,40 @@ and schema), then run the same restore.
 
 ## Growing a volume
 
-`qnap-iscsi` allows expansion and `reclaimPolicy: Retain`. StatefulSet `volumeClaimTemplates` are
-immutable, so patch the live PVC instead and leave the template alone:
+`memory-pg` is on `local-path-retain`: a directory on the node's root disk. The size in the claim (20Gi) is
+not enforced and cannot be expanded; the real limit is the node's free disk (more than 230 GB on the
+agent-services onodes at the cutover). kubelet reports no volume stats for these claims, so
+`MemoryStorePVCFillingUp` does not see them; an alert on the database size is part of P5 (olympus-sdk#1271).
 
-```sh
-kubectl -n memory patch pvc data-postgres-0 -p '{"spec":{"resources":{"requests":{"storage":"100Gi"}}}}'
-```
-
-Alert `MemoryStorePVCFillingUp` fires at 80% for 30m.
+The retired `data-postgres-0` (`qnap-iscsi`, expansion allowed, `reclaimPolicy: Retain`) is kept unchanged
+until it is deleted after the rollback window.
 
 ## CloudNativePG (replication, olympus-sdk#1271)
 
-The move from the single `StatefulSet/postgres` to a two-instance CloudNativePG Cluster is under way
-(design: olympus-sdk `docs/plans/2026-12-12-1271-replication-design.md`). Until the cutover, the
-StatefulSet and its Services stay the live database and nothing here changes for clients.
+The memory database is the two-instance CloudNativePG Cluster `memory-pg` (design: olympus-sdk
+`docs/plans/2026-12-12-1271-replication-design.md`; cutover runbook: olympus-sdk
+`docs/runbooks/2026-12-1271-postgres-cutover.md`). It was created by a `monolith` import (pg_dump and
+pg_restore) from the StatefulSet with the writers stopped.
 
 | Object | What |
 |---|---|
-| `Cluster/memory-pg-rehearsal` | Rehearsal only: imports a copy of the live database (read-only `pg_dump`) to measure the import and test switchover. No client uses it. Removed after the rehearsal |
+| `Cluster/memory-pg` | 2 instances, synchronous replication when both are healthy (`dataDurability: preferred`), 20Gi `local-path-retain` each, amd64, one per node. CNPG also creates `memory-pg-rw`, `-ro` and `-r` Services; clients use `postgres` |
+| `Service/postgres` | Selector `cnpg.io/cluster: memory-pg`, `cnpg.io/instanceRole: primary` (postgres.yaml) |
+| `Cluster/memory-pg-rehearsal` | Rehearsal only, from before the cutover. No client uses it. Removed in P5 |
 | `ExternalSecret/memory-pg-superuser` | `kubernetes.io/basic-auth` superuser Secret for CNPG, from the same `memory-stores` / `postgres-password` field |
-| `NetworkPolicy/allow-cnpg-ingress` | CNPG instance pods: 5432 as for the StatefulSet, 8000 from the operator |
+| `NetworkPolicy/allow-cnpg-ingress` | CNPG instance pods: 5432 from this namespace and the blackbox-exporter, 8000 from the operator |
+| `StatefulSet/postgres`, `postgres-headless`, `allow-store-ingress` | Retired; kept at 0 replicas with the claim `data-postgres-0` for 14 days (rollback), then removed in P5 |
 
 The operator and the StorageClass `local-path-retain` (node-local disk, reclaim Retain) are in
-`../cnpg-system/`. Egress from the gateway and workers already admits the future `memory-pg` instances
+`../cnpg-system/`. Egress from the gateway and workers admits the `memory-pg` instances
 (`cnpg.io/cluster: memory-pg`).
+
+Useful reads: `kubectl -n memory get cluster memory-pg` (instances, ready, primary),
+`kubectl -n memory get pods -l cnpg.io/cluster=memory-pg -L cnpg.io/instanceRole`,
+`kubectl -n memory get endpointslices -l kubernetes.io/service-name=postgres` (one address, the primary).
+
+**Backups.** The nightly `postgres-backup` CronJob is unchanged: it dumps through the `postgres` Service, so it
+reads the current primary. That dump on the QNAP is the only copy off the nodes (no WAL archiving).
 
 **Prune guard.** `kustomization.yaml` annotates every CNPG `Cluster` with
 `kustomize.toolkit.fluxcd.io/prune: disabled`: removing one from git does not delete it. To delete a
@@ -274,7 +289,7 @@ PV and that directory by hand once the data is no longer wanted.
 
 ## Network
 
-Default-deny ingress for the namespace. Postgres accepts connections from pods in
+Default-deny ingress for the namespace. Postgres (the `memory-pg` instances) accepts connections from pods in
 `memory` and from the blackbox-exporter pod in `observability`. Egress is unrestricted. Note
 that default-deny also covers future pods here: the gateway (#450) has its own allow rules in
 `gateway/networkpolicy.yaml` (Tailscale proxy and blackbox exporter to 8080, Prometheus to 9090);
