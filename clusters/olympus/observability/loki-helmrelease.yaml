@@ -21,6 +21,26 @@ spec:
     timeout: 10m
     remediation:
       retries: 3
+  # The chart (6.55.0) has no lifecycle value for the single-binary container, so the preStop hook is a
+  # post-render patch (olympus-gitops, olympus-sdk#1271). The image has no shell or sleep binary,
+  # hence the native sleep action (GA in Kubernetes 1.30+; the cluster runs 1.35). Once a pod is terminating it
+  # keeps serving for 15 s while the endpoints controller and the Tailscale HA proxy drop it; a drain no longer
+  # shows one failed /ready or push. The sleep counts against terminationGracePeriodSeconds, which is raised
+  # from the chart default 30 s to 120 s so Loki still has about 105 s for its own shutdown (WAL flush, leaving
+  # the ring).
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: StatefulSet
+              name: loki
+            patch: |
+              - op: add
+                path: /spec/template/spec/containers/0/lifecycle
+                value:
+                  preStop:
+                    sleep:
+                      seconds: 15
   values:
     # Single-binary mode, chunks on QNAP S3. Three replicas with replication_factor 3 (owner decision on
     # olympus-sdk#1271, 2026-12-12): every stream is written to all three ingesters and a write needs two (a
@@ -94,6 +114,7 @@ spec:
       # that a write never needed more ingesters than existed. Four nodes qualify (the untainted amd64 nodes), so a drained replica
       # has somewhere to go.
       replicas: 3
+      terminationGracePeriodSeconds: 120
       extraArgs:
         - -config.expand-env=true
       extraEnvFrom:
