@@ -159,7 +159,7 @@ spec:
           - source_matchers:
               - 'alertname="PrometheusIngestionStopped"'
             target_matchers:
-              - 'alertname=~"BlackboxExporterDown|MemoryEmbedderMetricsAbsent|CiEgressProxyDown|ArcControllerDown|MacCIRunnerHeartbeatMissing|StorageTextfileStale|StorageTextfileMissing|MemoryPgInstancesNotReady"'
+              - 'alertname=~"BlackboxExporterDown|MemoryEmbedderMetricsAbsent|CiEgressProxyDown|ArcControllerDown|MacCIRunnerHeartbeatMissing|StorageTextfileStale|StorageTextfileMissing|MemoryPgInstancesNotReady|MemoryPgMetricsMissing"'
           # An expiring bundle is the louder form of the same host's refresh problem (olympus-sdk#1165).
           - source_matchers:
               - 'alertname="HostConfigBundleExpiring"'
@@ -796,6 +796,19 @@ spec:
                 annotations:
                   summary: "memory-pg primary {{ $labels.pod }} has no streaming synchronous standby."
                   description: "For 15m the primary has had no standby streaming, or none listed as synchronous, so every commit is on one node-local disk only. `kubectl -n memory get cluster memory-pg -o yaml` (status) and the standby pod; see MemoryPgInstancesNotReady and MemoryPgReplicationLag."
+              # The cnpg-memory scrape job returning no healthy target silences the three rules above and
+              # MemoryPgDatabaseLarge (they read cnpg_* series that then go stale). `== 1` inside absent()
+              # also catches a job whose targets are all down (up 0), not only a removed job; one healthy
+              # instance keeps it quiet. It fires on missing data, hence the PrometheusIngestionStopped
+              # inhibit above.
+              - alert: MemoryPgMetricsMissing
+                expr: absent(up{job="cnpg-memory"} == 1)
+                for: 15m
+                labels:
+                  severity: warning
+                annotations:
+                  summary: "No healthy cnpg-memory scrape target for 15m."
+                  description: "Prometheus has had no successful scrape of the memory-pg metrics (job cnpg-memory) for 15m, so MemoryPgReplicationLag, MemoryPgNoSyncStandby and MemoryPgDatabaseLarge are blind while this fires. Check the `cnpg-memory` scrape job in this HelmRelease (pod discovery in ns memory, port 9187) and its targets page, and the NetworkPolicy that admits Prometheus to 9187 (clusters/olympus/memory/cnpg-networkpolicy.yaml). MemoryPgInstancesNotReady does not depend on this job."
               # A fixed budget: the instances' claims are 20Gi each on local-path-retain, which reports no
               # kubelet_volume_stats (MemoryStorePVCFillingUp cannot see them) and does not enforce the size.
               # 14Gi of databases (all of them, on one instance) leaves room for WAL and an index rebuild.

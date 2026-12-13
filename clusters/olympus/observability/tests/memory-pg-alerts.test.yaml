@@ -165,3 +165,53 @@ tests:
         summary: memory-pg databases use 15GiB of the 20Gi volume.
         description: 'The databases of memory-pg are over the 14Gi budget set against the 20Gi claims. local-path does not enforce the claim size (the real limit is the node''s root disk, see NodeFilesystemAlmostFull)
           and cannot expand it, so this is the signal to plan (memory/README.md, Growing a volume): find what grew (tables, bloat after mass deletes) and raise the budget or move the data deliberately.'
+- name: a healthy cnpg-memory target keeps the metrics-missing alert quiet, even with one target down
+  interval: 1m
+  input_series:
+  - series: up{job="cnpg-memory", namespace="memory", pod="memory-pg-1"}
+    values: 1x40
+  - series: up{job="cnpg-memory", namespace="memory", pod="memory-pg-2"}
+    values: 0x40
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: MemoryPgMetricsMissing
+    exp_alerts: []
+- name: no healthy cnpg-memory target fires after 15m; a missing series fires too
+  interval: 1m
+  input_series:
+  - series: up{job="cnpg-memory", namespace="memory", pod="memory-pg-1"}
+    values: 1x5 0x35
+  - series: up{job="cnpg-memory", namespace="memory", pod="memory-pg-2"}
+    values: 1x5 0x35
+  - series: up{job="other", namespace="memory", pod="x"}
+    values: 1x40
+  alert_rule_test:
+  - eval_time: 19m
+    alertname: MemoryPgMetricsMissing
+    exp_alerts: []
+  - eval_time: 22m
+    alertname: MemoryPgMetricsMissing
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: No healthy cnpg-memory scrape target for 15m.
+        description: 'Prometheus has had no successful scrape of the memory-pg metrics (job cnpg-memory) for 15m, so MemoryPgReplicationLag, MemoryPgNoSyncStandby and MemoryPgDatabaseLarge are blind
+          while this fires. Check the `cnpg-memory` scrape job in this HelmRelease (pod discovery in ns memory, port 9187) and its targets page, and the NetworkPolicy that admits Prometheus to 9187 (clusters/olympus/memory/cnpg-networkpolicy.yaml).
+          MemoryPgInstancesNotReady does not depend on this job.'
+- name: a cnpg-memory series that never existed fires
+  interval: 1m
+  input_series:
+  - series: up{job="other", namespace="memory", pod="x"}
+    values: 1x30
+  alert_rule_test:
+  - eval_time: 16m
+    alertname: MemoryPgMetricsMissing
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: No healthy cnpg-memory scrape target for 15m.
+        description: 'Prometheus has had no successful scrape of the memory-pg metrics (job cnpg-memory) for 15m, so MemoryPgReplicationLag, MemoryPgNoSyncStandby and MemoryPgDatabaseLarge are blind
+          while this fires. Check the `cnpg-memory` scrape job in this HelmRelease (pod discovery in ns memory, port 9187) and its targets page, and the NetworkPolicy that admits Prometheus to 9187 (clusters/olympus/memory/cnpg-networkpolicy.yaml).
+          MemoryPgInstancesNotReady does not depend on this job.'
