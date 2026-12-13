@@ -265,7 +265,6 @@ pg_restore) from the StatefulSet with the writers stopped.
 |---|---|
 | `Cluster/memory-pg` | 2 instances, synchronous replication when both are healthy (`dataDurability: preferred`), 20Gi `local-path-retain` each, amd64, one per node. CNPG also creates `memory-pg-rw`, `-ro` and `-r` Services; clients use `postgres` |
 | `Service/postgres` | Selector `cnpg.io/cluster: memory-pg`, `cnpg.io/instanceRole: primary` (postgres.yaml) |
-| `Cluster/memory-pg-rehearsal` | Rehearsal only, from before the cutover. No client uses it. Removed in P5 |
 | `ExternalSecret/memory-pg-superuser` | `kubernetes.io/basic-auth` superuser Secret for CNPG, from the same `memory-stores` / `postgres-password` field |
 | `NetworkPolicy/allow-cnpg-ingress` | CNPG instance pods: 5432 from this namespace and the blackbox-exporter, 8000 from the operator |
 | `StatefulSet/postgres`, `postgres-headless`, `allow-store-ingress` | Retired; kept at 0 replicas with the claim `data-postgres-0` for 14 days (rollback), then removed in P5 |
