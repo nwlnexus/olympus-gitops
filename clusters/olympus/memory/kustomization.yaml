@@ -4,7 +4,10 @@ resources:
   - namespace.yaml
   - externalsecret.yaml
   - networkpolicy.yaml
+  - cnpg-networkpolicy.yaml
+  - cnpg-superuser-externalsecret.yaml
   - postgres.yaml
+  - postgres-cnpg-rehearsal.yaml
   - migrate-job.yaml
   - backup-pvc.yaml
   - backup-postgres-cronjob.yaml

@@ -1,0 +1,94 @@
+# REHEARSAL ONLY (olympus-sdk#1271, PR P2): a CloudNativePG Cluster that imports a copy of the live database
+# while it runs, to measure the import and test the new setup before the cutover. Nothing reads from or writes
+# to it except the person running the rehearsal; no Service or client points at it, and it does not change
+# the live StatefulSet, its Services or its data. The import only reads from the live database (pg_dump as
+# the `postgres` role over `postgres-0.postgres-headless`). Removed after the rehearsal (README.md).
+#
+# Its spec is the one planned for the production Cluster `memory-pg`, so the rehearsal tests it:
+#   - 2 instances, synchronous replication when both are healthy (`dataDurability: preferred`: if the standby
+#     is away, writes continue on one copy);
+#   - 20 Gi each on `local-path-retain` (node-local disk, Retain; the nightly pg_dump stays the off-node copy);
+#   - amd64 only: physical replication cannot cross CPU architectures, and the arm64 VMs are tainted anyway;
+#     one instance per node (required); the agent-services onodes preferred, any amd64 node allowed;
+#   - the StatefulSet's settings: shared_buffers 512MB, max_connections 100, log_min_duration_statement 1s,
+#     data checksums, requests 20m / 832Mi, limit 2Gi;
+#   - Postgres 16 on Debian bookworm, the same major version and Debian release (collation) as the live
+#     database. The `standard` image includes pgvector.
+# `kustomize.toolkit.fluxcd.io/prune: disabled` is added by kustomization.yaml (prune guard).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: memory-pg-rehearsal
+  namespace: memory
+spec:
+  instances: 2
+  # ghcr.io/cloudnative-pg/postgresql:16.16-standard-bookworm, multi-arch index digest (2026-12-07 build).
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-standard-bookworm@sha256:c95981f4c434a58bd28e8cbc9fa17891d195c042fc5b9b54259d7d666b4772ae
+  primaryUpdateStrategy: unsupervised
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: memory-pg-superuser
+  postgresql:
+    parameters:
+      shared_buffers: 512MB
+      effective_cache_size: 1536MB
+      max_connections: "100"
+      log_min_duration_statement: "1000"
+      log_timezone: UTC
+      timezone: UTC
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+  bootstrap:
+    initdb:
+      dataChecksums: true
+      import:
+        type: monolith
+        databases:
+          - memory
+        roles:
+          - memory_gateway
+          - memory_worker
+        source:
+          externalCluster: live-postgres
+  externalClusters:
+    - name: live-postgres
+      connectionParameters:
+        host: postgres-0.postgres-headless
+        port: "5432"
+        user: postgres
+        dbname: memory
+        sslmode: disable
+      password:
+        name: memory-stores
+        key: postgres-password
+  storage:
+    storageClass: local-path-retain
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 20m
+      memory: 832Mi
+    limits:
+      memory: 2Gi
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+    nodeSelector:
+      kubernetes.io/arch: amd64
+    tolerations:
+      - key: olympus.io/role
+        operator: Equal
+        value: agent-services
+        effect: NoSchedule
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: olympus.io/role
+                operator: In
+                values:
+                  - agent-services
