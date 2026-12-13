@@ -22,15 +22,19 @@ spec:
     remediation:
       retries: 3
   values:
-    # Single-binary mode — right scale for a homelab; chunks on QNAP S3.
-    # One copy, by owner decision (olympus-sdk#1255, 2026-12-09): the WAL is on a ReadWriteOnce qnap-iscsi
-    # volume and replication_factor is 1, so a second copy needs simple-scalable mode (olympus-sdk#1271). A
-    # drain moves it with a short ingest gap (agents retry); a dead node is recovered with the dead-node runbook.
+    # Single-binary mode, chunks on QNAP S3. Three replicas with replication_factor 3 (owner decision on
+    # olympus-sdk#1271, 2026-12-12): every stream is written to all three ingesters and a write needs two (a
+    # quorum), so one replica can be drained or lost without an ingest gap. Two replicas would not do: with
+    # replication_factor 2 a write needs both. Simple-scalable mode was not used; it is removed in Loki 4.0.
+    # Each replica has its own qnap-iscsi WAL volume; a replica on a dead node waits for the dead-node runbook
+    # while the other two serve. The compactor runs on one replica (chosen through its ring); the ruler runs on
+    # all three with the same rules and Alertmanager merges the identical alerts.
+    # Rollback: replication_factor 1 first, then replicas 1, after POST /flush on loki-1 and loki-2.
     deploymentMode: SingleBinary
     loki:
       auth_enabled: false
       commonConfig:
-        replication_factor: 1
+        replication_factor: 3
       schemaConfig:
         configs:
           - from: "2024-01-01"
@@ -86,8 +90,8 @@ spec:
       # Keep WAL/cache local on qnap-iscsi.
     singleBinary:
       # Three copies (olympus-sdk#1271): one pod per node (the chart's required anti-affinity on hostname), each
-      # with its own WAL claim from the template below. Raised before replication_factor so that a write never
-      # needs more ingesters than exist. Four nodes qualify (the untainted amd64 nodes), so a drained replica
+      # with its own WAL claim from the template below. Raised (olympus-gitops#349) before replication_factor so
+      # that a write never needed more ingesters than existed. Four nodes qualify (the untainted amd64 nodes), so a drained replica
       # has somewhere to go.
       replicas: 3
       extraArgs:
