@@ -7,6 +7,11 @@
 # verified dump, so a failing database never ages out the good backups. Any failure
 # fails the Job (alert MemoryBackupStale fires if no run succeeds for 36h).
 # Restore: README.md.
+#
+# Source: the `postgres` Service (PGHOST=postgres), which selects the primary of the CloudNativePG Cluster
+# `memory-pg` since the cutover (olympus-sdk#1271 P3b). The dump is the copy off the nodes: the Cluster's two
+# instances are on node-local disks. Same superuser and password as before (memory-pg-superuser is built from
+# the same 1Password field). pg_dump 16 here against server 16.x: same major, so no version check fails.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
