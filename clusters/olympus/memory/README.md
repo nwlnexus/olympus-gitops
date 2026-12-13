@@ -250,6 +250,28 @@ kubectl -n memory patch pvc data-postgres-0 -p '{"spec":{"resources":{"requests"
 
 Alert `MemoryStorePVCFillingUp` fires at 80% for 30m.
 
+## CloudNativePG (replication, olympus-sdk#1271)
+
+The move from the single `StatefulSet/postgres` to a two-instance CloudNativePG Cluster is under way
+(design: olympus-sdk `docs/plans/2026-12-12-1271-replication-design.md`). Until the cutover, the
+StatefulSet and its Services stay the live database and nothing here changes for clients.
+
+| Object | What |
+|---|---|
+| `Cluster/memory-pg-rehearsal` | Rehearsal only: imports a copy of the live database (read-only `pg_dump`) to measure the import and test switchover. No client uses it. Removed after the rehearsal |
+| `ExternalSecret/memory-pg-superuser` | `kubernetes.io/basic-auth` superuser Secret for CNPG, from the same `memory-stores` / `postgres-password` field |
+| `NetworkPolicy/allow-cnpg-ingress` | CNPG instance pods: 5432 as for the StatefulSet, 8000 from the operator |
+
+The operator and the StorageClass `local-path-retain` (node-local disk, reclaim Retain) are in
+`../cnpg-system/`. Egress from the gateway and workers already admits the future `memory-pg` instances
+(`cnpg.io/cluster: memory-pg`).
+
+**Prune guard.** `kustomization.yaml` annotates every CNPG `Cluster` with
+`kustomize.toolkit.fluxcd.io/prune: disabled`: removing one from git does not delete it. To delete a
+Cluster, remove it from git, then `kubectl -n memory delete cluster <name>`. Its claims go with it, but
+the PVs stay (`Released`, reclaim Retain) with the data in a directory on each node's disk; delete the
+PV and that directory by hand once the data is no longer wanted.
+
 ## Network
 
 Default-deny ingress for the namespace. Postgres accepts connections from pods in

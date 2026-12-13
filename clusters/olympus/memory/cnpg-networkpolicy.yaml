@@ -1,0 +1,47 @@
+# Ingress for the CloudNativePG instance pods (olympus-sdk#1271). The memory namespace denies ingress by
+# default (networkpolicy.yaml); `allow-store-ingress` there selects the StatefulSet's pods by
+# `app.kubernetes.io/name: postgres`, a label CNPG pods do not carry (and must not: the `postgres` and
+# `postgres-headless` Services select by it). This policy gives every CNPG instance pod (`cnpg.io/podRole:
+# instance`, any Cluster in this namespace) the same 5432 rules, plus what CNPG itself needs:
+#   - 5432 from any pod in this namespace: clients, the migrate and backup Jobs, the CNPG import, join and
+#     replication traffic between instances (their Jobs and pods live here);
+#   - 5432 from the blackbox-exporter in `observability`, as for the StatefulSet;
+#   - 8000 (instance manager status) from the operator in `cnpg-system`; the operator reads each instance's
+#     status there to elect and fail over. Kubelet probes come from the node and are not filtered.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cnpg-ingress
+  namespace: memory
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/podRole: instance
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus-blackbox-exporter
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - protocol: TCP
+          port: 8000

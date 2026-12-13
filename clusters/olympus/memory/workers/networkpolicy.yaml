@@ -69,10 +69,16 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    # The StatefulSet's pod today; the CloudNativePG `memory-pg` instances after the cutover (olympus-sdk#1271).
+    # The `postgres` Service selects one or the other; both peers are listed so the switch needs no policy change.
     - to:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: postgres
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: memory-pg
+              cnpg.io/podRole: instance
       ports:
         - protocol: TCP
           port: 5432
