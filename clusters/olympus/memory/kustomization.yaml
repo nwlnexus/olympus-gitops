@@ -8,6 +8,7 @@ resources:
   - cnpg-superuser-externalsecret.yaml
   - postgres.yaml
   - postgres-cnpg-rehearsal.yaml
+  - memory-pg.yaml
   - migrate-job.yaml
   - backup-pvc.yaml
   - backup-postgres-cronjob.yaml
