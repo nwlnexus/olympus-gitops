@@ -18,4 +18,3 @@ resources:
   # Fact consolidation (olympus-sdk#455): nightly `memory-admin consolidate` (dedupe/decay), gateway image as memory_worker.
   - consolidate-cronjob.yaml
   # One-shot read-only check (olympus-sdk#1027). Removed again once it has run.
-  - checks-job.yaml
