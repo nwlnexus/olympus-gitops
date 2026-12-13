@@ -1,0 +1,27 @@
+# Only the cloudflared pods (ns cloudflared, ../cloudflared/deployment.yaml) reach otel-cloudflare: the
+# olympus-os Workers' OTLP arrives through a Workers VPC service on that tunnel. Selecting the pods makes
+# them default-deny for ingress; nothing else in the cluster, LAN or tailnet can write to it. Kubelet
+# probes are unaffected. The bearer token (helmrelease-cloudflare.yaml) limits writers among the Workers
+# that could bind the VPC service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-cloudflare
+  namespace: otel
+spec:
+  podSelector:
+    matchLabels:
+      olympus.io/otel-cloudflare: "true"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflared
+          podSelector:
+            matchLabels:
+              app: cloudflared
+      ports:
+        - protocol: TCP
+          port: 4318

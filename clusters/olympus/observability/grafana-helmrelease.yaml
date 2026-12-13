@@ -58,11 +58,38 @@ spec:
             uid: loki
             url: http://loki.observability.svc.cluster.local:3100
             access: proxy
+            # Request IDs to traces (olympus-os W15). `trace_id` is the structured metadata Loki keeps from
+            # OTLP records (the olympus-os Workers' lines); `request_id` is the JSON field cluster services
+            # such as the memory gateway log, which holds the same ID when the caller was an olympus-os
+            # Worker. `$$` stops Grafana's provisioning from expanding the variable as an env var.
+            jsonData:
+              derivedFields:
+                - name: trace_id
+                  matcherType: label
+                  matcherRegex: trace_id
+                  datasourceUid: tempo
+                  url: "$${__value.raw}"
+                  urlDisplayLabel: Trace
+                - name: request_id
+                  matcherType: regex
+                  matcherRegex: '"request_id":"([0-9a-f]{32})"'
+                  datasourceUid: tempo
+                  url: "$${__value.raw}"
+                  urlDisplayLabel: Trace
           - name: Tempo
             type: tempo
             uid: tempo
             url: http://tempo.observability.svc.cluster.local:3100
             access: proxy
+            # "Logs for this span": every stream's lines holding the trace ID, so a trace from an olympus-os
+            # Worker lists its own lines and the cluster service lines that logged the ID as request_id.
+            jsonData:
+              tracesToLogsV2:
+                datasourceUid: loki
+                spanStartTimeShift: "-5m"
+                spanEndTimeShift: "5m"
+                customQuery: true
+                query: '{service_name=~".+"} |= "$${__trace.traceId}"'
           # Prometheus Alertmanager, so firing/resolved alerts (and silences) are visible under
           # Grafana → Alerting with the "Alertmanager" picker; the alert e-mails link here too.
           - name: Alertmanager

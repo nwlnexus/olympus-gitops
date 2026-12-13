@@ -128,6 +128,10 @@ spec:
             Cookie: drop
             X-Forwarded-For: keep
             X-Real-Ip: keep
+            # Request IDs from olympus-os Workers (W15): IDs, never content, so an access-log line joins the
+            # Worker's trace in Grafana.
+            X-Request-Id: keep
+            Traceparent: keep
     tracing:
       otlp:
         enabled: true
