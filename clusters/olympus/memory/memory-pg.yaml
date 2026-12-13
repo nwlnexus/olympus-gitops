@@ -1,0 +1,112 @@
+# The memory database on CloudNativePG (olympus-sdk#1271, PR P3a of the cutover). Two instances, synchronous
+# replication when both are healthy, node-local disks. Replaces `StatefulSet/postgres` (postgres.yaml) once
+# PR P3b points the `postgres` Service at this Cluster's primary.
+#
+# MERGE ONLY INSIDE THE CUTOVER WINDOW, after the writers are stopped (olympus-sdk
+# docs/runbooks/2026-12-1271-postgres-cutover.md). The import below runs once, when the Cluster is created:
+# it is a pg_dump of the live database at that moment, so anything written after it is not in this copy.
+#
+# Import: `monolith`, database `memory` and roles `memory_gateway`, `memory_worker`, read as the `postgres`
+# superuser from the StatefulSet's pod over `postgres-0.postgres-headless` (only reads). HNSW indexes are
+# rebuilt during the restore. Rehearsed with `memory-pg-rehearsal` (same spec): import 2 min 02 s, 2 of 2
+# healthy after 3 min 11 s. The externalCluster is used only by the bootstrap; after the cutover the old pod is
+# gone and nothing reads that entry again (new standbys clone from this Cluster's primary).
+#
+# Spec (the same as the rehearsal, which tested it):
+#   - 2 instances; synchronous `method: any`, `number: 1`, `dataDurability: preferred`: while both are healthy
+#     every commit is on both copies; if the standby is away, writes continue on one copy;
+#   - 20 Gi each on `local-path-retain` (node-local disk, reclaim Retain). The nightly pg_dump to the QNAP
+#     (backup-postgres-cronjob.yaml, through the `postgres` Service) stays the copy off the nodes;
+#   - amd64 only: physical replication cannot cross CPU architectures, and the arm64 VMs are tainted anyway;
+#     one instance per node (required); the agent-services onodes preferred, any amd64 node allowed;
+#   - the StatefulSet's settings: shared_buffers 512MB, max_connections 100, log_min_duration_statement 1s,
+#     data checksums, requests 20m / 832Mi, limit 2Gi;
+#   - maintenance_work_mem 512MB (64MB on the StatefulSet): an HNSW rebuild took 18.6 s instead of 48.7 s in
+#     the rehearsal, and it shortens the import's post-data step. autovacuum_work_mem stays at 64MB, so the three
+#     autovacuum workers cannot take 3 x 512MB under the 2Gi limit (they inherit maintenance_work_mem by default);
+#   - Postgres 16 on Debian bookworm, the same major version and Debian release (collation) as the StatefulSet.
+#     The `standard` image ships pgvector 0.8.7, the version the live database runs.
+# Superuser access stays on with the same password (`memory-pg-superuser`, from `memory-stores` /
+# `postgres-password`), so the migrate Job and the backup CronJob work unchanged through the `postgres` Service.
+# `kustomize.toolkit.fluxcd.io/prune: disabled` is added by kustomization.yaml (prune guard): removing this file
+# from git does not delete the database.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: memory-pg
+  namespace: memory
+spec:
+  instances: 2
+  # ghcr.io/cloudnative-pg/postgresql:16.16-standard-bookworm, multi-arch index digest (2026-12-07 build).
+  # Same digest as the rehearsal.
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-standard-bookworm@sha256:c95981f4c434a58bd28e8cbc9fa17891d195c042fc5b9b54259d7d666b4772ae
+  primaryUpdateStrategy: unsupervised
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: memory-pg-superuser
+  postgresql:
+    parameters:
+      shared_buffers: 512MB
+      effective_cache_size: 1536MB
+      maintenance_work_mem: 512MB
+      autovacuum_work_mem: 64MB
+      max_connections: "100"
+      log_min_duration_statement: "1000"
+      log_timezone: UTC
+      timezone: UTC
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+  bootstrap:
+    initdb:
+      dataChecksums: true
+      import:
+        type: monolith
+        databases:
+          - memory
+        roles:
+          - memory_gateway
+          - memory_worker
+        source:
+          externalCluster: live-postgres
+  externalClusters:
+    - name: live-postgres
+      connectionParameters:
+        host: postgres-0.postgres-headless
+        port: "5432"
+        user: postgres
+        dbname: memory
+        sslmode: disable
+      password:
+        name: memory-stores
+        key: postgres-password
+  storage:
+    storageClass: local-path-retain
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 20m
+      memory: 832Mi
+    limits:
+      memory: 2Gi
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+    nodeSelector:
+      kubernetes.io/arch: amd64
+    tolerations:
+      - key: olympus.io/role
+        operator: Equal
+        value: agent-services
+        effect: NoSchedule
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: olympus.io/role
+                operator: In
+                values:
+                  - agent-services
