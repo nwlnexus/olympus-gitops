@@ -127,7 +127,7 @@ spec:
             - name: app-token
               # Same digest as the index container below (bump together). No runAsUser: runs as the pod's
               # nobody (65534) so the clone-code container (also nobody) can read the 0600 token file.
-              image: ghcr.io/nwlnexus/memory-gateway@sha256:cc968fe2f3b30ebcda5c41fecbe308a4f36b3e3e1bbcd9241e7b26823756157b
+              image: ghcr.io/nwlnexus/memory-gateway@sha256:a39649239499742e25e4d293a18ae5f55ad27c6eb30f11090f57270bf625f518
               imagePullPolicy: IfNotPresent
               command:
                 - /bin/sh
@@ -230,7 +230,7 @@ spec:
           containers:
             - name: index
               # Same digest as the memory-gateway Deployment (gateway.yaml). Bump both together.
-              image: ghcr.io/nwlnexus/memory-gateway@sha256:cc968fe2f3b30ebcda5c41fecbe308a4f36b3e3e1bbcd9241e7b26823756157b
+              image: ghcr.io/nwlnexus/memory-gateway@sha256:a39649239499742e25e4d293a18ae5f55ad27c6eb30f11090f57270bf625f518
               imagePullPolicy: IfNotPresent
               command:
                 - /bin/sh
