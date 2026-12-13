@@ -1,0 +1,54 @@
+# CloudNativePG operator (olympus-sdk#1271, PR P1). Manages the Postgres `Cluster` objects in the `memory`
+# namespace; on its own it runs nothing that holds data. Cluster-wide install (the chart default), CRDs from
+# the chart.
+#
+# Two replicas on different nodes with a PDB (pdb.yaml): the operator runs failover, so a node that takes
+# the only operator pod and the primary together would delay failover by the operator's reschedule time.
+# Leader election (the chart's `--leader-elect`) keeps one active; the webhook is served by both.
+#
+# Version: chart 0.29.2 = operator 1.30.2, the newest patch of the previous minor (1.31.0 was two days old
+# when this was written). The image is pinned by digest below; bump tag and digest together with the chart.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cnpg
+  namespace: cnpg-system
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: cloudnative-pg
+      version: "0.29.2"
+      sourceRef:
+        kind: HelmRepository
+        name: cnpg
+        namespace: cnpg-system
+  install:
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  values:
+    replicaCount: 2
+    image:
+      # ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2, multi-arch index digest.
+      tag: "1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913"
+    # arm64 opt-in (olympus-sdk#707): the image is a multi-arch index with linux/arm64, so the operator may also
+    # run on the Mac VMs. The Postgres instances it manages are amd64-only (see the Cluster manifests).
+    tolerations:
+      - key: olympus.io/arch
+        operator: Equal
+        value: arm64
+        effect: NoSchedule
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: cloudnative-pg
+    resources:
+      requests:
+        cpu: 20m
+        memory: 192Mi
+      limits:
+        memory: 512Mi

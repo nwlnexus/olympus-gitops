@@ -1,0 +1,11 @@
+# Keeps one operator pod while a node drains (helmrelease.yaml: the operator runs failover).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cnpg-operator
+  namespace: cnpg-system
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudnative-pg
