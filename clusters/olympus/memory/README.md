@@ -249,7 +249,9 @@ and schema), then run the same restore.
 `memory-pg` is on `local-path-retain`: a directory on the node's root disk. The size in the claim (20Gi) is
 not enforced and cannot be expanded; the real limit is the node's free disk (more than 230 GB on the
 agent-services onodes at the cutover). kubelet reports no volume stats for these claims, so
-`MemoryStorePVCFillingUp` does not see them; an alert on the database size is part of P5 (olympus-sdk#1271).
+`MemoryStorePVCFillingUp` does not see them. `MemoryPgDatabaseLarge` warns when the databases pass 14Gi
+(`cnpg_pg_database_size_bytes`, scrape job `cnpg-memory`), alongside the other `MemoryPg*` alerts
+(instances ready, replication lag, synchronous standby) in `../observability/prometheus-helmrelease.yaml`.
 
 The retired `data-postgres-0` (`qnap-iscsi`, expansion allowed, `reclaimPolicy: Retain`) is kept unchanged
 until it is deleted after the rollback window.
@@ -266,7 +268,7 @@ pg_restore) from the StatefulSet with the writers stopped.
 | `Cluster/memory-pg` | 2 instances, synchronous replication when both are healthy (`dataDurability: preferred`), 20Gi `local-path-retain` each, amd64, one per node. CNPG also creates `memory-pg-rw`, `-ro` and `-r` Services; clients use `postgres` |
 | `Service/postgres` | Selector `cnpg.io/cluster: memory-pg`, `cnpg.io/instanceRole: primary` (postgres.yaml) |
 | `ExternalSecret/memory-pg-superuser` | `kubernetes.io/basic-auth` superuser Secret for CNPG, from the same `memory-stores` / `postgres-password` field |
-| `NetworkPolicy/allow-cnpg-ingress` | CNPG instance pods: 5432 from this namespace and the blackbox-exporter, 8000 from the operator |
+| `NetworkPolicy/allow-cnpg-ingress` | CNPG instance pods: 5432 from this namespace and the blackbox-exporter, 8000 from the operator, 9187 (metrics) from Prometheus |
 | `StatefulSet/postgres`, `postgres-headless`, `allow-store-ingress` | Retired; kept at 0 replicas with the claim `data-postgres-0` for 14 days (rollback), then removed in P5 |
 
 The operator and the StorageClass `local-path-retain` (node-local disk, reclaim Retain) are in

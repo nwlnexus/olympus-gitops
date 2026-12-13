@@ -7,7 +7,9 @@
 #     replication traffic between instances (their Jobs and pods live here);
 #   - 5432 from the blackbox-exporter in `observability`, as for the StatefulSet;
 #   - 8000 (instance manager status) from the operator in `cnpg-system`; the operator reads each instance's
-#     status there to elect and fail over. Kubelet probes come from the node and are not filtered.
+#     status there to elect and fail over. Kubelet probes come from the node and are not filtered;
+#   - 9187 (cnpg_* metrics) from the Prometheus server in `observability` (job cnpg-memory in
+#     ../observability/prometheus-helmrelease.yaml).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -45,3 +47,14 @@ spec:
       ports:
         - protocol: TCP
           port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
+      ports:
+        - protocol: TCP
+          port: 9187

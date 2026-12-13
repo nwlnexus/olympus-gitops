@@ -159,7 +159,7 @@ spec:
           - source_matchers:
               - 'alertname="PrometheusIngestionStopped"'
             target_matchers:
-              - 'alertname=~"BlackboxExporterDown|MemoryEmbedderMetricsAbsent|CiEgressProxyDown|ArcControllerDown|MacCIRunnerHeartbeatMissing|StorageTextfileStale|StorageTextfileMissing"'
+              - 'alertname=~"BlackboxExporterDown|MemoryEmbedderMetricsAbsent|CiEgressProxyDown|ArcControllerDown|MacCIRunnerHeartbeatMissing|StorageTextfileStale|StorageTextfileMissing|MemoryPgInstancesNotReady"'
           # An expiring bundle is the louder form of the same host's refresh problem (olympus-sdk#1165).
           - source_matchers:
               - 'alertname="HostConfigBundleExpiring"'
@@ -347,6 +347,30 @@ spec:
             target_label: instance
           - target_label: __address__
             replacement: blackbox-exporter.observability.svc:9115
+      # The memory database on CloudNativePG (olympus-sdk#1271): every instance pod of a CNPG Cluster in
+      # ns `memory` serves cnpg_* on the container port named `metrics` (9187, plain HTTP). No Prometheus
+      # operator, so no PodMonitor: a pod-role job, kept to instance pods (`cnpg.io/podRole: instance`;
+      # the join/import Job pods carry the cluster label too). Allowed by memory/cnpg-networkpolicy.yaml
+      # (Prometheus -> 9187). No `cluster` target label: cnpg_collector_* carry their own `cluster`
+      # (the CNPG Cluster's name), which a target label would rename to exported_cluster.
+      - job_name: cnpg-memory
+        scrape_interval: 30s
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [memory]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_podRole, __meta_kubernetes_pod_container_port_name]
+            regex: instance;metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+            target_label: cnpg_cluster
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
       # Inference routing (olympus-sdk#569, HW11): LiteLLM in ns `inference`. A dedicated pod job (the
       # pods carry no prometheus.io/* annotations) so it can drop labels the generic kubernetes-pods
       # job would keep: `hashed_api_key` (LiteLLM writes the RAW presented key there when it refuses a
@@ -709,10 +733,11 @@ spec:
                   severity: critical
                 annotations:
                   summary: "Memory store {{ $labels.service }} is not accepting connections."
-                  description: "TCP connect to {{ $labels.instance }} from the cluster has failed for 10m. Check `kubectl -n memory get pods,pvc` and the pod logs; a missing Secret `memory-stores` (1Password item of the same name) or an unattached iSCSI volume are the usual causes."
+                  description: "TCP connect to {{ $labels.instance }} from the cluster has failed for 10m. Check `kubectl -n memory get pods,pvc` and the pod logs; the Service `postgres` points at the primary of the CloudNativePG Cluster `memory-pg` (node-local disks, local-path-retain), so check `kubectl -n memory get cluster memory-pg` and the instance pods: no ready primary (both instances down, a failover stuck, or a node with an instance's volume is down: the volumes cannot move between nodes) or a missing Secret `memory-stores` (1Password item of the same name) are the usual causes. See MemoryPgInstancesNotReady."
               # kubelet_volume_stats_* is exposed twice (jobs kubernetes-nodes and
-              # kubernetes-api-servers), hence max by (...). Covers the data PVC
-              # (data-postgres-0) and the NFS backup PVC when it reports stats.
+              # kubernetes-api-servers), hence max by (...). Covers the NFS backup PVC when it reports
+              # stats. The CNPG volumes (local-path-retain, memory-pg-N) report no stats: their budget is
+              # MemoryPgDatabaseLarge below.
               - alert: MemoryStorePVCFillingUp
                 expr: >-
                   max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes{namespace="memory"})
@@ -724,6 +749,67 @@ spec:
                 annotations:
                   summary: "PVC {{ $labels.persistentvolumeclaim }} in ns memory is {{ $value | humanizePercentage }} full."
                   description: "qnap-iscsi allows online expansion: patch the PVC's spec.resources.requests.storage (StatefulSet volumeClaimTemplates are immutable, so see memory/README.md for the procedure)."
+              # The memory database on CloudNativePG (olympus-sdk#1271): Cluster `memory-pg`, 2 instances,
+              # synchronous replication (`method: any`, `number: 1`, `dataDurability: preferred`: writes go
+              # on with one copy when the standby is away), 20Gi each on node-local disks. cnpg_* come from
+              # the cnpg-memory scrape job above; pod readiness from kube-state-metrics, so the first rule
+              # does not depend on that job. All warnings: the database keeps serving in each case, but on
+              # one copy (or with a slow copy), and a second failure loses data or availability.
+              # `or vector(0)`: no ready pod at all (Cluster deleted, both pods gone) also fires; it fires
+              # on missing data, hence the PrometheusIngestionStopped inhibit above.
+              - alert: MemoryPgInstancesNotReady
+                expr: >-
+                  (sum(kube_pod_status_ready{namespace="memory", pod=~"memory-pg-[0-9]+", condition="true"}) or vector(0))
+                  < 2
+                for: 15m
+                labels:
+                  severity: warning
+                annotations:
+                  summary: "Only {{ $value }} of 2 memory-pg instances are ready."
+                  description: "The CloudNativePG Cluster memory-pg has had fewer than 2 ready instance pods for 15m, so the database runs on one copy (or none). `kubectl -n memory get cluster memory-pg` and `kubectl -n memory get pods -l cnpg.io/cluster=memory-pg -o wide`. The volumes are node-local (local-path-retain): an instance whose node is down cannot start elsewhere until the node returns (or the instance is recreated from the primary). With 0 ready, MemoryStoreDown fires too."
+              # cnpg_pg_replication_lag is 0 on the primary and, on a standby, the seconds since the last
+              # replayed transaction while WAL is still pending (0 when it has caught up), so an idle
+              # database does not trip it.
+              - alert: MemoryPgReplicationLag
+                expr: max by (namespace, cnpg_cluster, pod) (cnpg_pg_replication_lag{job="cnpg-memory"}) > 30
+                for: 10m
+                labels:
+                  severity: warning
+                annotations:
+                  summary: "memory-pg standby {{ $labels.pod }} is {{ $value | humanizeDuration }} behind."
+                  description: "The standby has lagged the primary by more than 30s for 10m. Reads from it are stale and a failover now would lose the unreplayed transactions only if synchronous replication has dropped (see MemoryPgNoSyncStandby). Check the standby's node (disk, CPU) and `kubectl -n memory logs {{ $labels.pod }} -c postgres`."
+              # On the primary (in_recovery 0): no standby streaming, or none listed as synchronous
+              # (cnpg_collector_sync_replicas{value="observed"}: with dataDurability preferred the operator
+              # drops an unavailable standby from synchronous_standby_names, so this reads 0). Commits are
+              # then on one copy only.
+              - alert: MemoryPgNoSyncStandby
+                expr: >-
+                  (
+                    min by (namespace, cnpg_cluster, pod) (cnpg_pg_replication_streaming_replicas{job="cnpg-memory"}) < 1
+                    or
+                    min by (namespace, cnpg_cluster, pod) (cnpg_collector_sync_replicas{job="cnpg-memory", value="observed"}) < 1
+                  )
+                  and on (pod) (cnpg_pg_replication_in_recovery{job="cnpg-memory"} == 0)
+                for: 15m
+                labels:
+                  severity: warning
+                annotations:
+                  summary: "memory-pg primary {{ $labels.pod }} has no streaming synchronous standby."
+                  description: "For 15m the primary has had no standby streaming, or none listed as synchronous, so every commit is on one node-local disk only. `kubectl -n memory get cluster memory-pg -o yaml` (status) and the standby pod; see MemoryPgInstancesNotReady and MemoryPgReplicationLag."
+              # A fixed budget: the instances' claims are 20Gi each on local-path-retain, which reports no
+              # kubelet_volume_stats (MemoryStorePVCFillingUp cannot see them) and does not enforce the size.
+              # 14Gi of databases (all of them, on one instance) leaves room for WAL and an index rebuild.
+              - alert: MemoryPgDatabaseLarge
+                expr: >-
+                  max by (namespace, cnpg_cluster) (
+                    sum by (namespace, cnpg_cluster, pod) (cnpg_pg_database_size_bytes{job="cnpg-memory"})
+                  ) > 15032385536
+                for: 30m
+                labels:
+                  severity: warning
+                annotations:
+                  summary: "memory-pg databases use {{ $value | humanize1024 }}B of the 20Gi volume."
+                  description: "The databases of memory-pg are over the 14Gi budget set against the 20Gi claims. local-path does not enforce the claim size (the real limit is the node's root disk, see NodeFilesystemAlmostFull) and cannot expand it, so this is the signal to plan (memory/README.md, Growing a volume): find what grew (tables, bloat after mass deletes) and raise the budget or move the data deliberately."
               # No successful backup for 36h, or no success ever and the CronJob is
               # already older than 36h (kube_cronjob_status_last_successful_time is
               # absent until the first success). Scoped to the Postgres backup CronJob: the knowledge
