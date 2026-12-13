@@ -22,9 +22,14 @@ spec:
     remediation:
       retries: 3
   values:
-    # One copy, by owner decision (olympus-sdk#1255, 2026-12-09): the WAL is on a ReadWriteOnce qnap-iscsi
-    # volume, so a second copy needs a scalable mode on the object storage (olympus-sdk#1271). A drain moves it
-    # with about 1.5 minutes without trace ingest; a dead node is recovered with the dead-node runbook.
+    # One copy, by owner decision (olympus-sdk#1271, 2026-12-12). There is no small replicated Tempo: Tempo 3
+    # does not support more than one single-binary instance and removes scalable-single-binary; the 2.x
+    # replicated layout (tempo-distributed ingesters) is removed in 3.0; Tempo 3 microservices need a
+    # replicated Kafka-compatible queue. Traces are 7-day diagnostic data that no alert reads, and the
+    # collectors retry spans for up to 5 minutes, which covers a drain (about 1.5 minutes without trace
+    # ingest). A dead node is recovered with the dead-node runbook. Revisit on the upgrade to Tempo 3.x, or if
+    # a client sends to obs-tempo-ha without retrying. Probe and metrics: jobs blackbox-observability-http and
+    # tempo in prometheus-helmrelease.yaml.
     tempo:
       resources:
         # Memory from the 7-day max working set x 1.2 (Go, spiky), docs/sizing/2026-11-01-requests.md.

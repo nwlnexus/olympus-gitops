@@ -71,6 +71,14 @@ spec:
           type: local
           local:
             directory: /rules
+      # Retention (olympus-sdk#1271): the compactor deletes chunks and index entries older than
+      # limits_config.retention_period. Without retention_enabled the 31 days below were not enforced and the
+      # bucket kept everything. delete_request_store is required when retention is on; delete requests live
+      # in the same bucket. Check: loki_compactor_apply_retention_last_successful_run_timestamp_seconds is
+      # non-zero and recent (alert LokiRetentionNotRunning).
+      compactor:
+        retention_enabled: true
+        delete_request_store: s3
       limits_config:
         retention_period: 744h   # 31d
         reject_old_samples: true

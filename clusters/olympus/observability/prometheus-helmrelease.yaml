@@ -459,6 +459,62 @@ spec:
             target_label: instance
           - target_label: __address__
             replacement: blackbox-exporter.observability.svc:9115
+      # Loki and Tempo readiness (olympus-sdk#1271): http_2xx probe of /ready through the ClusterIP Services,
+      # so no ready pod reads as probe_success 0. With several Loki replicas the Service only routes to ready
+      # ones, so this probe is the pass mark of the Loki drain test. 15s so a short gap is seen. No
+      # NetworkPolicy in ns observability.
+      - job_name: blackbox-observability-http
+        metrics_path: /probe
+        params:
+          module: [http_2xx]
+        scrape_interval: 15s
+        scrape_timeout: 10s
+        static_configs:
+          - targets: ["http://loki.observability.svc:3100/ready"]
+            labels:
+              service: loki
+          - targets: ["http://tempo.observability.svc:3200/ready"]
+            labels:
+              service: tempo
+        relabel_configs:
+          - source_labels: [__address__]
+            target_label: __param_target
+          - source_labels: [__param_target]
+            target_label: instance
+          - target_label: __address__
+            replacement: blackbox-exporter.observability.svc:9115
+      # Loki's and Tempo's own metrics (olympus-sdk#1271), one target per pod. The charts set no
+      # prometheus.io/* annotations, so the default kubernetes-pods job does not scrape them. Loki serves
+      # /metrics on the container port `http-metrics` (3100) of the single-binary pods, Tempo on
+      # `prom-metrics` (3200).
+      - job_name: loki
+        scrape_interval: 30s
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [observability]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_label_app_kubernetes_io_component, __meta_kubernetes_pod_container_port_name]
+            regex: loki;single-binary;http-metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+      - job_name: tempo
+        scrape_interval: 30s
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [observability]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name]
+            regex: tempo;prom-metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
       # Embedded etcd of the k3s servers (olympus-sdk#908): k3s serves etcd's /metrics on <node-ip>:2381 with
       # `etcd-expose-metrics: true` (olympus-infra roles/k3s, tasks/etcd-metrics.yml; a host nftables table there
       # admits only the pod network and the cluster nodes to that port, which NetworkPolicy cannot do for a host
@@ -1705,6 +1761,33 @@ spec:
                 annotations:
                   summary: "The first run on {{ $labels.hostname }} of a bundle carrying token change {{ $labels.change_id }} {{ $labels.status }}."
                   description: "A host's first converge run after the auto re-publish signed a token-authored change set ({{ $labels.change_id }}, token {{ $labels.token }}) ended {{ $labels.status }}. Read the run (`hostConfig { resources }`, `atlas fleet config status`) and, if the change is the cause, revert it in one step: revertConfigChange(changeId: \"{{ $labels.change_id }}\") (`atlas fleet config revert {{ $labels.change_id }}`). There is no automatic revert."
+          - name: observability-stores
+            rules:
+              # Loki and Tempo (olympus-sdk#1271). Probes: job blackbox-observability-http; metrics: jobs loki and tempo.
+              # While Loki is down the log-based alerts (loki-rules-*.yaml) are blind and agents' log pushes queue.
+              - alert: LokiDown
+                expr: probe_success{job="blackbox-observability-http", service="loki"} == 0
+                for: 10m
+                labels: { severity: critical }
+                annotations:
+                  summary: "Loki is not serving: no ready pod behind loki.observability.svc."
+                  description: "GET {{ $labels.instance }} has failed for 10m. Log ingest is queueing in the collectors and the log-based alerts are not evaluated. `kubectl -n observability get pods -l app.kubernetes.io/name=loki -o wide` and the pod logs; a pod stuck in ContainerCreating on a qnap-iscsi volume is the storage path."
+              - alert: TempoDown
+                expr: probe_success{job="blackbox-observability-http", service="tempo"} == 0
+                for: 15m
+                labels: { severity: warning }
+                annotations:
+                  summary: "Tempo is not serving: tempo.observability.svc /ready fails."
+                  description: "GET {{ $labels.instance }} has failed for 15m. Spans are retried by the collectors for up to 5 minutes, then dropped. Tempo runs one copy by decision (tempo-helmrelease.yaml). `kubectl -n observability get pods -l app.kubernetes.io/name=tempo -o wide` and the pod logs."
+              # Retention runs on the compactor every compaction interval (10m). The gauge is 0 on replicas that do
+              # not own the compactor, hence max. A Loki outage leaves no series; LokiDown covers that.
+              - alert: LokiRetentionNotRunning
+                expr: time() - max(loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="loki"}) > 6 * 3600
+                for: 30m
+                labels: { severity: warning }
+                annotations:
+                  summary: "Loki retention last succeeded {{ $value | humanizeDuration }} ago."
+                  description: "The Loki compactor has not applied retention (31 days, loki-helmrelease.yaml) for over 6 hours, so old logs are not deleted from the loki bucket. Check the compactor logs (`kubectl -n observability logs -l app.kubernetes.io/name=loki -c loki | grep -i retention`) and the bucket credentials."
     prometheus-pushgateway:
       enabled: false
     kube-state-metrics:

@@ -1,0 +1,85 @@
+# Unit tests for the Loki and Tempo alerts (olympus-sdk#1271).
+# Run with tests/check_prometheus.py (it extracts the rules from the HelmRelease first).
+rule_files:
+  - alerting_rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: failing Loki probe fires after 10m; Tempo's passing probe is quiet
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-observability-http",instance="http://loki.observability.svc:3100/ready",service="loki"}'
+        values: "0x30"
+      - series: 'probe_success{job="blackbox-observability-http",instance="http://tempo.observability.svc:3200/ready",service="tempo"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LokiDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LokiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: blackbox-observability-http
+              instance: "http://loki.observability.svc:3100/ready"
+              service: loki
+            exp_annotations:
+              summary: "Loki is not serving: no ready pod behind loki.observability.svc."
+              description: "GET http://loki.observability.svc:3100/ready has failed for 10m. Log ingest is queueing in the collectors and the log-based alerts are not evaluated. `kubectl -n observability get pods -l app.kubernetes.io/name=loki -o wide` and the pod logs; a pod stuck in ContainerCreating on a qnap-iscsi volume is the storage path."
+      - eval_time: 15m
+        alertname: TempoDown
+        exp_alerts: []
+
+  - name: failing Tempo probe fires after 15m, a 2-minute drain gap does not
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-observability-http",instance="http://tempo.observability.svc:3200/ready",service="tempo"}'
+        values: "1x5 0x2 1x5 0x30"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: TempoDown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: TempoDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: blackbox-observability-http
+              instance: "http://tempo.observability.svc:3200/ready"
+              service: tempo
+            exp_annotations:
+              summary: "Tempo is not serving: tempo.observability.svc /ready fails."
+              description: "GET http://tempo.observability.svc:3200/ready has failed for 15m. Spans are retried by the collectors for up to 5 minutes, then dropped. Tempo runs one copy by decision (tempo-helmrelease.yaml). `kubectl -n observability get pods -l app.kubernetes.io/name=tempo -o wide` and the pod logs."
+
+  - name: retention stale for more than 6h fires; the compactor replica's gauge counts, the others' 0 do not
+    interval: 1m
+    input_series:
+      # Last success at t=600s, never again; another replica reports 0.
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="loki",pod="loki-0"}'
+        values: "600x600"
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="loki",pod="loki-1"}'
+        values: "0x600"
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: LokiRetentionNotRunning
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: LokiRetentionNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Loki retention last succeeded 6h 50m 0s ago."
+              description: "The Loki compactor has not applied retention (31 days, loki-helmrelease.yaml) for over 6 hours, so old logs are not deleted from the loki bucket. Check the compactor logs (`kubectl -n observability logs -l app.kubernetes.io/name=loki -c loki | grep -i retention`) and the bucket credentials."
+
+  - name: retention that keeps running is quiet
+    interval: 1m
+    input_series:
+      # A successful run every 10 minutes.
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="loki",pod="loki-0"}'
+        values: "0+60x600"
+    alert_rule_test:
+      - eval_time: 9h
+        alertname: LokiRetentionNotRunning
+        exp_alerts: []
