@@ -85,7 +85,11 @@ spec:
         reject_old_samples_max_age: 168h
       # Keep WAL/cache local on qnap-iscsi.
     singleBinary:
-      replicas: 1
+      # Three copies (olympus-sdk#1271): one pod per node (the chart's required anti-affinity on hostname), each
+      # with its own WAL claim from the template below. Raised before replication_factor so that a write never
+      # needs more ingesters than exist. Four nodes qualify (the untainted amd64 nodes), so a drained replica
+      # has somewhere to go.
+      replicas: 3
       extraArgs:
         - -config.expand-env=true
       extraEnvFrom:
@@ -114,6 +118,10 @@ spec:
         requests:
           cpu: 10m
           memory: 112Mi
+    # At most one single-binary pod down at a time (drains, the reboot saga). Top-level key in this chart;
+    # rendered only in SingleBinary mode.
+    podDisruptionBudget:
+      maxUnavailable: 1
     # Disable the SSD/distributed components + caches + test/canary for single-binary.
     backend:
       replicas: 0
