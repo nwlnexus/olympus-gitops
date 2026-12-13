@@ -1,0 +1,132 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: otel-cloudflare
+  namespace: otel
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: opentelemetry-collector
+      version: "0.158.0"
+      sourceRef:
+        kind: HelmRepository
+        name: open-telemetry
+        namespace: otel
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  # OTLP from the olympus-os Workers (nwlnexus/olympus-os W15). Their telemetry Tail Worker redacts every
+  # event in Cloudflare and posts OTLP/HTTP JSON here through a Workers VPC service on the cloudflared
+  # tunnel; nothing reaches this collector over the LAN, the tailnet or a public hostname. A collector of
+  # its own, separate from the gateway, so its bearer token and NetworkPolicy (networkpolicy-cloudflare.yaml)
+  # cover only this path. Logs go to Loki (service_namespace="olympus-os"), spans to Tempo.
+  values:
+    mode: deployment
+    replicaCount: 1
+    fullnameOverride: otel-cloudflare
+    # The NetworkPolicy selects on this label rather than on chart-generated ones.
+    podLabels:
+      olympus.io/otel-cloudflare: "true"
+    # Multi-arch image, so the arm64 VMs may run it too (as the gateway, olympus-sdk#707).
+    tolerations:
+      - key: olympus.io/arch
+        operator: Equal
+        value: arm64
+        effect: NoSchedule
+    annotations:
+      reloader.stakater.com/auto: "true"
+    image:
+      repository: otel/opentelemetry-collector-contrib
+    serviceAccount:
+      create: true
+      automountServiceAccountToken: false
+    clusterRole:
+      create: false
+    # One user's Workers: a few hundred records a minute at most.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+    # The bearer token the telemetry Worker sends (its secret OTLP_TOKEN), from 1Password
+    # Dev/olympus-os-otlp via externalsecret-cloudflare.yaml.
+    extraEnvs:
+      - name: OTLP_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: otel-cloudflare-token
+            key: token
+    ports:
+      otlp: { enabled: false }
+      otlp-http:
+        enabled: true
+        containerPort: 4318
+        servicePort: 4318
+        protocol: TCP
+      jaeger-compact: { enabled: false }
+      jaeger-thrift: { enabled: false }
+      jaeger-grpc: { enabled: false }
+      zipkin: { enabled: false }
+      metrics: { enabled: false }
+    service:
+      type: ClusterIP
+    config:
+      extensions:
+        bearertokenauth:
+          token: ${env:OTLP_TOKEN}
+      receivers:
+        jaeger: null
+        prometheus: null
+        zipkin: null
+        otlp:
+          protocols:
+            grpc: null
+            http:
+              endpoint: 0.0.0.0:4318
+              auth:
+                authenticator: bearertokenauth
+              # The Tail Worker sends one invocation per request, capped at a few KB a record.
+              max_request_body_size: 4194304
+      processors:
+        memory_limiter:
+          check_interval: 1s
+          limit_percentage: 80
+          spike_limit_percentage: 25
+        batch:
+          timeout: 5s
+          send_batch_size: 512
+        # service.name is the Worker's name and service.namespace olympus-os, set by the Tail Worker; only
+        # the cluster is stamped here, as the other collectors do.
+        resource:
+          attributes:
+            - key: k8s.cluster.name
+              value: olympus
+              action: upsert
+      exporters:
+        otlphttp/loki:
+          logs_endpoint: http://loki.observability.svc.cluster.local:3100/otlp/v1/logs
+        otlp/tempo:
+          endpoint: tempo.observability.svc.cluster.local:4317
+          tls:
+            insecure: true
+      service:
+        extensions: [health_check, bearertokenauth]
+        telemetry:
+          metrics:
+            level: none
+        pipelines:
+          metrics: null
+          logs:
+            receivers: [otlp]
+            processors: [memory_limiter, resource, batch]
+            exporters: [otlphttp/loki]
+          traces:
+            receivers: [otlp]
+            processors: [memory_limiter, resource, batch]
+            exporters: [otlp/tempo]

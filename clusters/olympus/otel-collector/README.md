@@ -7,6 +7,7 @@ OpenTelemetry collectors and metric exporters in the `otel` namespace.
 | `opentelemetry-collector` (`helmrelease.yaml`) | Deployment | OTLP gateway for traces, metrics and logs sent by apps |
 | `otel-logs` (`helmrelease-logs.yaml`) | DaemonSet, every node | Pod logs (`/var/log/pods`) with Kubernetes metadata, to Loki |
 | `otel-audit` (`helmrelease-audit.yaml`) | DaemonSet, k3s servers only | Kubernetes API audit log, to Loki |
+| `otel-cloudflare` (`helmrelease-cloudflare.yaml`) | Deployment | OTLP from the olympus-os Workers' telemetry Tail Worker (through the cloudflared tunnel, bearer token, NetworkPolicy), to Loki and Tempo |
 | `node-exporter` | DaemonSet | Prometheus node exporter (kube-state-metrics runs once, in the `prometheus` release in `observability`) |
 
 ## Kubernetes API audit log
@@ -50,3 +51,20 @@ Group membership (`user.groups`, `impersonatedUser.groups`) is an array, so extr
 ```
 
 Alerts on these identities are in `../observability/loki-rules-k8s-audit.yaml`.
+
+## olympus-os Workers (otel-cloudflare)
+
+The olympus-os telemetry Worker (nwlnexus/olympus-os, `packages/telemetry`) redacts every Worker's tail
+events in Cloudflare and posts OTLP/HTTP to `otel-cloudflare.otel.svc.cluster.local:4318` through a Workers
+VPC service on the cloudflared tunnel. Only cloudflared pods may connect (`networkpolicy-cloudflare.yaml`),
+and every request needs the bearer token from 1Password `Dev/olympus-os-otlp` (`externalsecret-cloudflare.yaml`).
+
+Streams: `{service_namespace="olympus-os"}`, one `service_name` per Worker. Each line's `trace_id` is the
+request ID: the Workers send it to Olympus services as `X-Request-Id`, so the same ID finds the cluster side:
+
+```logql
+{k8s_namespace_name="memory"} |= "<trace_id>"
+```
+
+Grafana's Loki derived field `trace_id` opens the trace in Tempo; Tempo's "Logs for this span" queries Loki
+by trace ID.
