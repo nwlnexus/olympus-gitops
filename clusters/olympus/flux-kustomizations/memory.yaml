@@ -18,6 +18,8 @@ spec:
     - name: qnap-storage
     # StorageClass qnap-nfs (backup PVC).
     - name: nfs-provisioner
+    # CloudNativePG CRDs and StorageClass local-path-retain (Postgres Cluster objects, olympus-sdk#1271).
+    - name: cnpg-system
   healthChecks:
     - apiVersion: apps/v1
       kind: StatefulSet

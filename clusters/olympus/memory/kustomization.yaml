@@ -36,3 +36,18 @@ configMapGenerator:
       - migrations/0016_knowledge_source.sql
       - migrations/0017_graph_supersession_noise.sql
       - migrations/0018_supersession_judge.sql
+# Prune guard for the database (olympus-sdk#1271). Every CloudNativePG `Cluster` in this Kustomization gets
+# `kustomize.toolkit.fluxcd.io/prune: disabled`, so removing a Cluster from git (or deleting the `memory` Flux
+# Kustomization) never deletes it, its claims or its data. Deleting a Cluster is a deliberate kubectl step
+# (README.md). The patch matches by kind, so a Cluster added later is covered without remembering to.
+patches:
+  - target:
+      group: postgresql.cnpg.io
+      kind: Cluster
+    patch: |-
+      apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      metadata:
+        name: any
+        annotations:
+          kustomize.toolkit.fluxcd.io/prune: disabled

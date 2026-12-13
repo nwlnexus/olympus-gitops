@@ -1,0 +1,19 @@
+# Node-local volumes that outlive their claim (olympus-sdk#1271, owner decision 2026-12-12: Postgres on
+# node-local disk). Same provisioner as the k3s `local-path` class (directories under the k3s storage path on
+# the node's root disk), with one difference: `local-path` has reclaimPolicy Delete and removes the data with
+# the claim; this class keeps the PV and its directory (Retain), so deleting a claim or a CNPG Cluster never
+# deletes a database copy. Freeing a Released volume is a manual step (delete the PV, then the directory).
+#
+# Local-path does not enforce the requested size. The PV is bound to its node (nodeAffinity), so a pod using
+# it stays on that node; CNPG rebuilds a lost instance on another node from the primary.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-path-retain
+  annotations:
+    # The k3s class sets the same: a `local` PV (with nodeAffinity), not a hostPath PV.
+    defaultVolumeType: local
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
