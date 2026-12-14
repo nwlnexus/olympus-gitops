@@ -19,6 +19,7 @@ resources:
   - tempo-helmrelease.yaml
   - tempo-tailscale-ha-service.yaml
   - loki-tailscale-ha-service.yaml
+  - loki-marker-sweep-cronjob.yaml
   - prometheus-tailscale-ha-service.yaml
   - alertmanager-resend-externalsecret.yaml
   - alertmanager-deadman-externalsecret.yaml
