@@ -79,7 +79,7 @@ spec:
           - name: Tempo
             type: tempo
             uid: tempo
-            url: http://tempo.observability.svc.cluster.local:3100
+            url: http://tempo.observability.svc.cluster.local:3200
             access: proxy
             # "Logs for this span": every stream's lines holding the trace ID, so a trace from an olympus-os
             # Worker lists its own lines and the cluster service lines that logged the ID as request_id.
