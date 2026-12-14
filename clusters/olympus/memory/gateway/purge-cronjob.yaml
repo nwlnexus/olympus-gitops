@@ -80,7 +80,7 @@ spec:
             # purge failed every run with "connect ECONNREFUSED" (olympus-sdk#734, same race as #724).
             # Wait up to 120 s for a TCP connection from this pod; a postgres that stays down still fails.
             - name: wait-for-postgres
-              image: ghcr.io/nwlnexus/memory-gateway@sha256:a39649239499742e25e4d293a18ae5f55ad27c6eb30f11090f57270bf625f518
+              image: ghcr.io/nwlnexus/memory-gateway@sha256:49cbeee053dd1544fb4c60101bf5a21327f996881591936112f61987616bf10e
               imagePullPolicy: IfNotPresent
               command:
                 - node
@@ -114,7 +114,7 @@ spec:
           containers:
             - name: purge
               # Same digest as the memory-gateway Deployment (gateway.yaml) and the wait-for-postgres init container. Bump all together.
-              image: ghcr.io/nwlnexus/memory-gateway@sha256:a39649239499742e25e4d293a18ae5f55ad27c6eb30f11090f57270bf625f518
+              image: ghcr.io/nwlnexus/memory-gateway@sha256:49cbeee053dd1544fb4c60101bf5a21327f996881591936112f61987616bf10e
               imagePullPolicy: IfNotPresent
               command:
                 - node
