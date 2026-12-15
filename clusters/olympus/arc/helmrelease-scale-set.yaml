@@ -200,17 +200,17 @@ spec:
                 value: "1"
             # ephemeral-storage counts node disk only: the root fs layer (runner config, _diag, tool caches
             # and package stores under /home/runner, e.g. ~/.cargo/registry) and the 2Gi /tmp emptyDir. The
-            # work volume is on the QNAP since olympus-gitops#364 and no longer counts (15Gi / 4Gi before,
-            # when it held the 12Gi work emptyDir).
+            # work volume is on the QNAP since olympus-gitops#364 and no longer counts; 4Gi / 15Gi are kept
+            # as they were (owner decision on #365) until the root fs use of real jobs is measured.
             resources:
               requests:
                 cpu: "2"
                 memory: 4Gi
-                ephemeral-storage: 2Gi
+                ephemeral-storage: 4Gi
               limits:
                 cpu: "4"
                 memory: 8Gi
-                ephemeral-storage: 8Gi
+                ephemeral-storage: 15Gi
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -231,8 +231,8 @@ spec:
           # (StorageClass qnap-iscsi-ephemeral: reclaimPolicy Delete, WaitForFirstConsumer; ../qnap-storage/).
           # It was a node-local 12Gi emptyDir, which the olympus-sdk Atlas Test job outgrew. A full volume
           # fails the job with ENOSPC instead of an eviction. Quota: quota.yaml (PVC count and storage).
-          # Fallback when the QNAP is down (no runner pod can start): put the emptyDir back, i.e. revert
-          # this block (`emptyDir: {sizeLimit: 12Gi}`) and the ephemeral-storage values above.
+          # Fallback when the QNAP is down (no runner pod can start): put the emptyDir back, i.e. replace
+          # this block with `emptyDir: {sizeLimit: 12Gi}` (the 15Gi ephemeral-storage limit above still covers it).
           - name: work
             ephemeral:
               volumeClaimTemplate:

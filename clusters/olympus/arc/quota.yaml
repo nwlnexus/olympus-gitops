@@ -17,9 +17,9 @@
 # ("unsupported scope applied to resource"), so ephemeral storage is capped only by
 # the total below (18/76 GiB before #390, 26/106 GiB after it = + two KVM pods's 4/15 GiB;
 # the arm64, knowledge and #295 runner pods added theirs since, the third KVM pod
-# 4/15 GiB in #1241, three more KVM pods 12/45 GiB on 2026-12-15: 64/257 GiB; minus
-# 6 x 2/7 GiB when the olympus-linux work volume moved to the QNAP in olympus-gitops#364:
-# 52/215 GiB today) and per container by the LimitRange (15 GiB). Pods, CPU, memory and /dev/kvm are
+# 4/15 GiB in #1241, three more KVM pods 12/45 GiB on 2026-12-15: 64/257 GiB today; the
+# olympus-linux work volume moved to the QNAP in olympus-gitops#364 but its runners kept
+# 4/15 GiB) and per container by the LimitRange (15 GiB). Pods, CPU, memory and /dev/kvm are
 # split exactly; for disk, the non-KVM sets stay bounded by their pod counts x
 # per-pod limits, only the namespace sum gained one KVM pod's share.
 apiVersion: v1
@@ -35,8 +35,8 @@ spec:
     requests.memory: 62Gi
     limits.cpu: "62"
     limits.memory: 126Gi
-    requests.ephemeral-storage: 52Gi
-    limits.ephemeral-storage: 215Gi
+    requests.ephemeral-storage: 64Gi
+    limits.ephemeral-storage: 257Gi
     requests.olympus.io/kvm: "6"
     # PVCs (olympus-gitops#364): only the olympus-linux work volumes, generic ephemeral volumes of
     # StorageClass qnap-iscsi-ephemeral (50Gi each, deleted with their pod). 8 = maxRunners 6 + 2 slack:
@@ -62,9 +62,8 @@ metadata:
   namespace: arc-runners
 spec:
   # Budget of olympus-linux + olympus-gate (before #390 this was the namespace quota).
-  # Runner budget: 6 pods x (2 CPU / 4 GiB requests, 4 CPU / 8 GiB limits, 2 / 8 GiB
-  # ephemeral; 4 / 15 GiB before olympus-gitops#364) since olympus-gitops#295
-  # (2026-11-22; 4 pods before): the spec's final
+  # Runner budget: 6 pods x (2 CPU / 4 GiB requests, 4 CPU / 8 GiB limits, 4 / 15 GiB
+  # ephemeral) since olympus-gitops#295 (2026-11-22; 4 pods before): the spec's final
   # ceiling (6 pods, 24 CPU, 48 GiB), now that node reserves and monitoring exist.
   # On top of it, up to 16 olympus-gate pods (8 before 2026-11-22; 50m / 128Mi / 256Mi requests,
   # 500m / 512Mi / 2Gi limits): +0.8 CPU, +2Gi memory, +4Gi ephemeral requests;

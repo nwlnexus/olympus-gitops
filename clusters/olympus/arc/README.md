@@ -38,7 +38,7 @@ image by digest, `activeDeadlineSeconds` so a stuck job cannot hold a slot for d
 
 | Scale set | For | Pods | Per pod (requests / limits) |
 |-----------|-----|------|------------------------------|
-| `olympus-linux` | CI jobs (lint, test, build) | max 6 (`maxRunners`; two per onode; more than 3 per onode needs a new headroom check) | 2 CPU, 4 GiB, 2 GiB ephemeral / 4 CPU, 8 GiB, 8 GiB; work dir on a 50 GiB QNAP volume per pod ("Work volume on the QNAP" below); amd64 only; spread over the onodes via label `olympus.io/ci-runner` (`nodeTaintsPolicy: Honor`, see below); deadline 3 h |
+| `olympus-linux` | CI jobs (lint, test, build) | max 6 (`maxRunners`; two per onode; more than 3 per onode needs a new headroom check) | 2 CPU, 4 GiB, 4 GiB ephemeral / 4 CPU, 8 GiB, 15 GiB; work dir on a 50 GiB QNAP volume per pod ("Work volume on the QNAP" below); amd64 only; spread over the onodes via label `olympus.io/ci-runner` (`nodeTaintsPolicy: Honor`, see below); deadline 3 h |
 | `olympus-gate` | the CI gate workflow: a poller (bash, gh, jq) that waits up to 200 min for sibling workflows; automerge and the event-driven gate (olympus-sdk#1141), seconds each | max 16 | 50m, 128Mi, 256Mi ephemeral / 500m, 512Mi, 2Gi; label `olympus.io/ci-gate`, soft spread (maxSkew 2, ScheduleAnyway); deadline 210 min |
 | `olympus-arm64` | arm64 jobs on the Mac-mini VMs (nothing routes there yet; `arm64-runner-smoke.yml` is the first user) | max 2, one per VM | 2 CPU, 4 GiB, 4 GiB ephemeral / 4 CPU, 7 GiB, 15 GiB; label `olympus.io/ci-runner-arm64`, deadline 3 h |
 | `olympus-knowledge` | the code-knowledge pack job (olympus-sdk `knowledge-pack.yml`) | max 1 (fleet-wide serialization of LLM use) | as `olympus-linux`; label `olympus.io/ci-knowledge`, no spread; deadline 2 h |
@@ -100,11 +100,13 @@ scale sets keep their node-local emptyDirs.
 - **Quota.** `ci-runners`: 8 PVCs and 400 GiB (maxRunners 6 + 2 slack for a terminating pod's claim), none on
   `qnap-iscsi`, `local-path` or `local-path-retain`. Raise both with `maxRunners`.
 - **When the QNAP is down** no `olympus-linux` pod can mount its work dir, so Linux CI stops. Fallback: revert the
-  `work` volume to `emptyDir: {sizeLimit: 12Gi}` and the ephemeral-storage values (4 / 15 GiB) in
-  `helmrelease-scale-set.yaml`; the Atlas `Test` job fits 12 GiB with `line-tables-only` (olympus-sdk#1371) today.
+  `work` volume to `emptyDir: {sizeLimit: 12Gi}` in `helmrelease-scale-set.yaml` (the 4 / 15 GiB ephemeral-storage
+  values were kept, so nothing else changes); the Atlas `Test` job fits 12 GiB with `line-tables-only`
+  (olympus-sdk#1371) today.
 - **Leaked volumes.** A PV of class `qnap-iscsi-ephemeral` that stays `Released` or `Failed` means Trident could not
-  delete its LUN: retire it as in `../qnap-storage/README.md` ("Runbook: retire a Retain volume", the
-  tridentctl part), never on the QNAP alone.
+  delete its LUN; alert `EphemeralVolumeNotReclaimed` (warning, 15m, `storage-health` group in
+  `../observability/prometheus-helmrelease.yaml`). Retire it as in `../qnap-storage/README.md` ("Runbook: retire a
+  Retain volume", the tridentctl part), never on the QNAP alone.
 
 ## Knowledge: `olympus-knowledge` (olympus-sdk#852)
 
