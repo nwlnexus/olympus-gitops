@@ -7,7 +7,7 @@ and, with `../kvm-device-plugin/`, #390).
 
 **Status: live.** `olympus-linux` runs with `maxRunners: 6` (3 from 2026-10-19, 4 since 2026-11-10, 6 since 2026-11-22: olympus-gitops#295) and `olympus-gate` with
 `maxRunners: 16` (8 from 2026-10-19, after the preconditions below; 16 since 2026-11-22). `olympus-kvm`
-(`maxRunners: 3` since olympus-sdk#1241, 2 before) runs on the two KVM-labelled nodes (KVM section).
+(`maxRunners: 6` since 2026-12-15, 3 since olympus-sdk#1241, 2 before) runs on the two KVM-labelled nodes (KVM section).
 
 ## Layout
 
@@ -15,7 +15,7 @@ and, with `../kvm-device-plugin/`, #390).
 |------|---------|
 | `namespace.yaml` | `arc-system` (controller + listeners), `arc-runners` (runner pods of all scale sets, PSA `restricted`) |
 | `priorityclass.yaml` | `ci-runner` and `ci-runner-kvm`, both value -1000, `preemptionPolicy: Never` (below every other workload); two classes only so the quota can scope the KVM budget |
-| `quota.yaml`, `limitrange.yaml` | hard ceilings: total 14 pods; `ci-runners-non-kvm` (olympus-linux + olympus-gate: 12 pods, 8.5 CPU / 17 GiB requests, 20 CPU / 36 GiB limits, no `/dev/kvm`) and `ci-runners-kvm` (3 pods, 6 CPU / 12 GiB requests, 9 CPU / 24 GiB limits, 3 `olympus.io/kvm`; #1241); default requests/limits for every container |
+| `quota.yaml`, `limitrange.yaml` | hard ceilings: total 14 pods; `ci-runners-non-kvm` (olympus-linux + olympus-gate: 12 pods, 8.5 CPU / 17 GiB requests, 20 CPU / 36 GiB limits, no `/dev/kvm`) and `ci-runners-kvm` (6 pods, 12 CPU / 24 GiB requests, 18 CPU / 48 GiB limits, 6 `olympus.io/kvm`; 3 since #1241, 6 since 2026-12-15); default requests/limits for every container |
 | `networkpolicy.yaml` | default-deny ingress; runner egress = no DNS (every runner pod is labelled `olympus.io/ci-no-dns`, "No DNS" below) + the egress proxy only (no public, cluster, node, LAN or tailnet address directly), plus `egress-litellm-kvm`: pods labelled `olympus.io/ci-kvm` (olympus-kvm only) may reach the `inference` LiteLLM pods on TCP 4000 (executor, olympus-sdk#642), plus `egress-memory-gateway-kvm`: the same pods may reach the memory gateway pods on TCP 8080 (read-only executor frame, olympus-sdk#671), plus `egress-otel-kvm`: the same olympus-kvm pods may reach the standalone otel collector in `otel` on TCP 4318 (routing decision log, olympus-sdk#646), plus `egress-litellm-knowledge`: pods labelled `olympus.io/ci-knowledge` (olympus-knowledge only) may reach the LiteLLM pods on TCP 4000 (olympus-sdk#852), plus `egress-otel-knowledge`: the same olympus-knowledge pods may send their run metrics to the standalone otel collector on TCP 4318 (olympus-sdk#854), plus `egress-ci-egress-proxy`: every runner pod may reach the egress proxy pods in `ci-egress` on TCP 3128 (olympus-sdk#407); controller/listener egress adds the API server only |
 | `../ci-aliases/` | separate Flux app: fixed-address Services for runner pods without DNS (olympus-sdk#809), see "No DNS" below |
 | `../ci-egress/` | separate Flux app: the CI egress forward proxy (squid, 2 replicas), see "Egress proxy" below |
@@ -42,13 +42,13 @@ image by digest, `activeDeadlineSeconds` so a stuck job cannot hold a slot for d
 | `olympus-gate` | the CI gate workflow: a poller (bash, gh, jq) that waits up to 200 min for sibling workflows; automerge and the event-driven gate (olympus-sdk#1141), seconds each | max 16 | 50m, 128Mi, 256Mi ephemeral / 500m, 512Mi, 2Gi; label `olympus.io/ci-gate`, soft spread (maxSkew 2, ScheduleAnyway); deadline 210 min |
 | `olympus-arm64` | arm64 jobs on the Mac-mini VMs (nothing routes there yet; `arm64-runner-smoke.yml` is the first user) | max 2, one per VM | 2 CPU, 4 GiB, 4 GiB ephemeral / 4 CPU, 7 GiB, 15 GiB; label `olympus.io/ci-runner-arm64`, deadline 3 h |
 | `olympus-knowledge` | the code-knowledge pack job (olympus-sdk `knowledge-pack.yml`) | max 1 (fleet-wide serialization of LLM use) | as `olympus-linux`; label `olympus.io/ci-knowledge`, no spread; deadline 2 h |
-| `olympus-kvm` | VM suites (`vm-tests.yml`, `make vm-test`) | max 3, at most 2 per node (spread) | 2 CPU, 4 GiB, 4 GiB ephemeral, `olympus.io/kvm: 1` / 3 CPU, 8 GiB, 15 GiB; label `olympus.io/ci-kvm`, only on nodes labelled `node-restriction.kubernetes.io/kvm-ci=true`, supplemental group 994 (`kvm`); KVM image variant by digest; deadline 3 h |
+| `olympus-kvm` | VM suites (`vm-tests.yml`, `make vm-test`) | max 6, at most 3 per node (device count, spread) | 2 CPU, 4 GiB, 4 GiB ephemeral, `olympus.io/kvm: 1` / 3 CPU, 8 GiB, 15 GiB; label `olympus.io/ci-kvm`, only on nodes labelled `node-restriction.kubernetes.io/kvm-ci=true`, supplemental group 994 (`kvm`); KVM image variant by digest; deadline 3 h |
 
 The gate has its own pool on purpose: if it shared the 3 `olympus-linux` slots, three open
 PRs would each hold a slot while waiting for jobs that can never be scheduled (deadlock).
 The `arc-runners` quota is split by priority class: `ci-runners-non-kvm` (12 pods, requests
 8.5 CPU / 17 GiB, limits 20 CPU / 36 GiB) is the runner budget plus the gate budget, unchanged by
-#390; `ci-runners-kvm` is three KVM pods (two before #1241); `ci-runners` is the sum (14 pods, and the only place
+#390; `ci-runners-kvm` is six KVM pods (three from #1241, two before); `ci-runners` is the sum (14 pods, and the only place
 ephemeral storage is capped: scoped quotas cannot carry it). NetworkPolicies and the LimitRange select/apply to the
 whole namespace, so gate pods get the same isolation. The controller (`watchSingleNamespace:
 arc-runners`) serves any number of scale sets in that namespace; each adds one listener pod
@@ -115,8 +115,8 @@ with QEMU and need `/dev/kvm`. They run in an **unprivileged** runner pod under 
 
 1. `../kvm-device-plugin/` runs `generic-device-plugin` as a DaemonSet on nodes labelled
    `node-restriction.kubernetes.io/kvm-ci=true`. It advertises the host's `/dev/kvm` as
-   the extended resource `olympus.io/kvm` with `count: 2` (two holders per node since
-   olympus-sdk#1241, one before). That
+   the extended resource `olympus.io/kvm` with `count: 3` (three holders per node since
+   2026-12-15, two since olympus-sdk#1241, one before). That
    namespace is the only PSA `privileged` one, because the plugin needs two hostPath
    mounts: the kubelet's `/var/lib/kubelet/device-plugins` socket directory and the
    `/dev/kvm` node (which it only stats to discover the device). The plugin container
@@ -135,9 +135,9 @@ with QEMU and need `/dev/kvm`. They run in an **unprivileged** runner pod under 
    `/dev/kvm`, created by the runtime with the HOST owner and mode (`root:994 0660`).
    `securityContext.supplementalGroups: [994]` (the host `kvm` group) lets uid 1001 open
    it. No capabilities, no hostPath, seccomp RuntimeDefault, no new privileges.
-3. Caps: `maxRunners: 3`, quota `ci-runners-kvm` (3 pods, 3 devices), plugin `count: 2`
-   per node, a topology spread (maxSkew 1 over the KVM nodes) so the third job is the only
-   one that shares a node; requests 2 CPU / 4 GiB, limits 3 CPU / 8 GiB / 15 GiB ephemeral (3 CPU keeps
+3. Caps: `maxRunners: 6`, quota `ci-runners-kvm` (6 pods, 6 devices), plugin `count: 3`
+   per node, a topology spread (maxSkew 1 over the KVM nodes) so the jobs split evenly
+   (3/3 when all six run); requests 2 CPU / 4 GiB, limits 3 CPU / 8 GiB / 15 GiB ephemeral (3 CPU keeps
    CI at or below half of an onode's 16 cores next to an `olympus-linux` runner and
    gates, spec section 5); `activeDeadlineSeconds: 10800` (above the VM suite's 160-minute job timeout). The VM
    (default `VM_CPUS=2`, `VM_MEM=2048`) runs inside the pod, so QEMU's guest RAM counts
@@ -232,6 +232,34 @@ before control-plane pods. Not labelling onode-0314ac keeps `/dev/kvm` (and its 
 risk, above) off a third etcd member and off the fleet canary, and needs no manual node
 change. If `EtcdBackendCommitSlow` or node memory pressure shows up while two VM jobs share
 a node, go back to `count: 1` / `maxRunners: 2` and shard the suite list instead.
+
+### Capacity: six runners (2026-12-15)
+
+One atlas CI run needs three `vm-tests` shards, so with three runners every second PR queued
+behind the first: the `ci-runners-kvm` quota was full (3/3 pods) for about 42 h of the 7 days
+to 2026-12-15. Measured over those 7 days (Prometheus, 75 `olympus-kvm` runner pods; requests
+from `kubectl describe node` and the Running pods outside `arc-runners`):
+
+| | onode-030c31 | onode-0312ce |
+|---|---|---|
+| allocatable | 15 CPU, 23.2 GiB, `olympus.io/kvm` 2 | 15 CPU, 23.2 GiB, `olympus.io/kvm` 2 |
+| requests outside CI | 0.22 CPU, 2.6 GiB | 1.28 CPU, 4.3 GiB |
+| requests with 3 VM jobs + 1 `olympus-linux` runner | 8.2 CPU, 18.6 GiB | 9.3 CPU, 20.3 GiB |
+| node peak, 7 d | memory 58 % (11.0 GiB of 27.2 GiB available at the low), CPU (5-min) 45 % | memory 53 % (11.3 GiB available), CPU 53 % |
+| summed VM-job working set on the node, peak | 6.8 GiB | 6.8 GiB |
+
+VM jobs: CPU 5-min peak 1.55 cores, CFS throttling 0.6 % of periods; working set p50 1.65 GiB,
+max 6.82 GiB (a `vm-cluster.yml` job, limit 8 GiB); 7 of 75 jobs went above 4 GiB and never more
+than one at a time; no OOM events, no `MemoryPressure` on either node. Etcd alerts reached only
+`pending`, on onode-0314ac (no KVM) as well, so they do not follow the VM jobs.
+
+Decision: six runners, three per node (device `count: 3`, spread 3/3), still on the two
+existing KVM nodes. Requests fit with 5.7 CPU / 2.9 GiB to spare on the fuller node. One more
+`vm-tests` job adds about 1.7 GiB and 1.6 cores to the observed node peaks (~18 GiB used of
+27.2 GiB, ~10 of 16 cores). The limits (3 x 8 GiB) overcommit the node's memory on paper; that is
+safe only while `vm-cluster` jobs stay rare, so the same rollback rule applies: if
+`EtcdBackendCommitSlow` fires or a KVM node reports memory pressure, go back to `count: 2` /
+`maxRunners: 4`.
 
 ### Evidence (2026-10-19, throwaway namespaces on onode-030c31, since deleted)
 
