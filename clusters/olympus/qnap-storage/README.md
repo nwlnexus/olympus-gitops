@@ -14,6 +14,7 @@ is). Workloads must set `storageClassName: qnap-iscsi` explicitly.
 | `externalsecret.yaml` | Pulls QNAP mgmt creds (`qnap-csi`) + per-cluster CHAP/portal (`compute-hub-qnap-iscsi`) from 1Password into the `qnap-trident-backend-creds` Secret in the `trident` namespace |
 | `trident-backend.yaml` | `TridentBackendConfig` (driver `qnap-iscsi`, CHAP, `location=compute-hub` label) |
 | `storageclass.yaml` | `qnap-iscsi` StorageClass selecting `location=compute-hub`, non-default |
+| `storageclass-ephemeral.yaml` | `qnap-iscsi-ephemeral`: same backend, `reclaimPolicy: Delete`, `WaitForFirstConsumer`; only for generic ephemeral (per-pod scratch) volumes, first user the `olympus-linux` CI work dir (olympus-gitops#364) |
 
 ## Prerequisites NOT managed here (bare-metal)
 
@@ -78,7 +79,8 @@ Revisit when moving the QNAP mgmt API to validated HTTPS (set `https: "true"`,
 - `serviceLevel: pool1` is the internal QNAP pool ID, not a display name.
 - QNAP HTTPS must be on port 443 (Trident hardcodes it for the TLS path; we
   use HTTP 8080 for the mgmt API here).
-- `reclaimPolicy: Retain` so PVs survive PVC deletion.
+- `reclaimPolicy: Retain` so PVs survive PVC deletion (`qnap-iscsi`). `qnap-iscsi-ephemeral` is the exception:
+  its volumes belong to one pod and are deleted with it, so Retain would leak a LUN per pod.
 
 ## Runbook: qnap-iscsi volume ext4 aborted
 
