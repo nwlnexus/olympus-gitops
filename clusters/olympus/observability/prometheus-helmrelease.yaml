@@ -1563,6 +1563,21 @@ spec:
                 annotations:
                   summary: "StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} deletes its PVCs (whenScaled {{ $labels.when_scaled }}, whenDeleted {{ $labels.when_deleted }})."
                   description: "Scaling it to 0 (the qnap-iscsi repair) or deleting it removes its volume claims. Set persistentVolumeClaimRetentionPolicy to Retain/Retain in its HelmRelease values (loki: singleBinary.persistence.whenScaled/whenDeleted)."
+              # Per-pod scratch volumes (StorageClass qnap-iscsi-ephemeral, the olympus-linux CI work dir since
+              # olympus-gitops#364) reclaim with Delete: when the pod goes, its PVC goes and Trident deletes the LUN and
+              # iSCSI target within seconds to a few minutes. A PV of that class still Released or Failed after 15m means
+              # Trident could not delete its volume, so the LUN stays on the QNAP (the olympus-gitops#306 leak, once
+              # per CI job). Warning: nothing is broken yet, but leaked LUNs accumulate.
+              - alert: EphemeralVolumeNotReclaimed
+                expr: >-
+                  max by (persistentvolume, phase) (kube_persistentvolume_status_phase{phase=~"Released|Failed"} == 1)
+                  * on (persistentvolume) group_left (storageclass)
+                  max by (persistentvolume, storageclass) (kube_persistentvolume_info{storageclass="qnap-iscsi-ephemeral"})
+                for: 15m
+                labels: { severity: warning }
+                annotations:
+                  summary: "{{ $labels.storageclass }} PV {{ $labels.persistentvolume }} has been {{ $labels.phase }} for over 15m."
+                  description: "Trident did not delete this per-pod volume, so its LUN and iSCSI target are still on the QNAP. `kubectl describe pv {{ $labels.persistentvolume }}` (events) and Trident's controller log (`{service_name=~\"trident.*\"} |= \"{{ $labels.persistentvolume }}\"` in Loki). Retire it through Trident, never on the QNAP alone: clusters/olympus/qnap-storage/README.md, \"Runbook: retire a Retain volume\" (the PV already has reclaim policy Delete; once the cause is fixed, delete the PV or use `tridentctl delete volume`)."
               # Kernel-level storage state (olympus-gitops#301) from the node-exporter textfile collector: the olympus-sdk
               # converge role `storage-textfile` writes /var/lib/node_exporter/textfile_collector/olympus_storage.prom on
               # each k3s node once a minute (read-only: sysfs, kubelet/Trident staging records, `multipathd show`). A node

@@ -17,8 +17,9 @@
 # ("unsupported scope applied to resource"), so ephemeral storage is capped only by
 # the total below (18/76 GiB before #390, 26/106 GiB after it = + two KVM pods's 4/15 GiB;
 # the arm64, knowledge and #295 runner pods added theirs since, the third KVM pod
-# 4/15 GiB in #1241, three more KVM pods 12/45 GiB on 2026-12-15: 64/257 GiB today)
-# and per container by the LimitRange (15 GiB). Pods, CPU, memory and /dev/kvm are
+# 4/15 GiB in #1241, three more KVM pods 12/45 GiB on 2026-12-15: 64/257 GiB today; the
+# olympus-linux work volume moved to the QNAP in olympus-gitops#364 but its runners kept
+# 4/15 GiB) and per container by the LimitRange (15 GiB). Pods, CPU, memory and /dev/kvm are
 # split exactly; for disk, the non-KVM sets stay bounded by their pod counts x
 # per-pod limits, only the namespace sum gained one KVM pod's share.
 apiVersion: v1
@@ -37,7 +38,20 @@ spec:
     requests.ephemeral-storage: 64Gi
     limits.ephemeral-storage: 257Gi
     requests.olympus.io/kvm: "6"
-    persistentvolumeclaims: "0"    # runners are stateless (emptyDir only)
+    # PVCs (olympus-gitops#364): only the olympus-linux work volumes, generic ephemeral volumes of
+    # StorageClass qnap-iscsi-ephemeral (50Gi each, deleted with their pod). 8 = maxRunners 6 + 2 slack:
+    # a finished runner's PVC is deleted only after its pod is gone, while ARC already creates the
+    # replacement pod; without slack that pod waits in Pending until the old claim is released. This is a
+    # guard against a template or maxRunners change multiplying LUNs, not a capacity cap: raise it together
+    # with olympus-linux maxRunners (count and storage = (maxRunners + 2) x 50Gi).
+    persistentvolumeclaims: "8"
+    requests.storage: 400Gi
+    qnap-iscsi-ephemeral.storageclass.storage.k8s.io/persistentvolumeclaims: "8"
+    qnap-iscsi-ephemeral.storageclass.storage.k8s.io/requests.storage: 400Gi
+    # No claims on the Retain or node-local classes: a runner must never leave a volume behind.
+    qnap-iscsi.storageclass.storage.k8s.io/persistentvolumeclaims: "0"
+    local-path.storageclass.storage.k8s.io/persistentvolumeclaims: "0"
+    local-path-retain.storageclass.storage.k8s.io/persistentvolumeclaims: "0"
     services: "0"
     secrets: "64"                  # two per runner/gate/arm64/knowledge/KVM pod (+2 per pod since #297: 40 -> 56), +2 for the third KVM pod (#1241), +6 for KVM pods 4-6 (2026-12-15)
 ---

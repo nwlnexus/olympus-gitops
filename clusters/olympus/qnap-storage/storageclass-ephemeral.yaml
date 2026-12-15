@@ -1,0 +1,27 @@
+# Scratch volumes that live and die with one pod: generic ephemeral volumes
+# (`volumes[].ephemeral.volumeClaimTemplate`), first user the olympus-linux CI runners'
+# `work` volume (olympus-gitops#364). Same Trident backend and pool as qnap-iscsi; it
+# differs in two settings only:
+#
+# - reclaimPolicy Delete. The ephemeral volume controller owns the PVC by the pod, so the
+#   PVC is garbage-collected when the pod goes. With Retain (qnap-iscsi) every runner pod
+#   would leave a Released PV and a LUN on the QNAP behind (the olympus-gitops#306 leak, once
+#   per CI job). Delete makes Trident unmap and delete the LUN and its iSCSI target.
+#   NEVER use this class for data that must survive its pod.
+# - volumeBindingMode WaitForFirstConsumer. The LUN is created only once the scheduler has
+#   placed the pod, so a runner pod that waits for CPU/memory or quota holds no LUN.
+#
+# fsType ext4 for the same reason as qnap-iscsi: Trident applies fsGroup only with a known
+# fsType, and the runner (uid 1001, fsGroup 1001) must own the volume root.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: qnap-iscsi-ephemeral
+provisioner: csi.trident.qnap.io
+parameters:
+  selector: "location=compute-hub"
+  fsType: "ext4"
+# A scratch volume is never resized; a job that needs more gets a bigger template.
+allowVolumeExpansion: false
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer

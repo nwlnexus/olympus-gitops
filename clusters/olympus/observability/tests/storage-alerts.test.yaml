@@ -588,3 +588,36 @@ tests:
       - eval_time: 75m
         alertname: StorageTextfileMissing
         exp_alerts: []
+
+  # olympus-gitops#364: a qnap-iscsi-ephemeral PV that Trident could not delete. A normal delete leaves the PV
+  # Released for seconds; a stuck one stays. Other classes (qnap-iscsi is Retain) do not count.
+  - name: a qnap-iscsi-ephemeral PV stuck Released fires; a short Released spell and other classes do not
+    interval: 1m
+    input_series:
+      - series: 'kube_persistentvolume_info{job="kube-state-metrics", persistentvolume="pvc-stuck", storageclass="qnap-iscsi-ephemeral"}'
+        values: "1x40"
+      - series: 'kube_persistentvolume_status_phase{job="kube-state-metrics", persistentvolume="pvc-stuck", phase="Released"}'
+        values: "0x4 1x35"
+      - series: 'kube_persistentvolume_info{job="kube-state-metrics", persistentvolume="pvc-brief", storageclass="qnap-iscsi-ephemeral"}'
+        values: "1x10"
+      - series: 'kube_persistentvolume_status_phase{job="kube-state-metrics", persistentvolume="pvc-brief", phase="Released"}'
+        values: "0x4 1x2 _x30"
+      - series: 'kube_persistentvolume_info{job="kube-state-metrics", persistentvolume="pvc-retain", storageclass="qnap-iscsi"}'
+        values: "1x40"
+      - series: 'kube_persistentvolume_status_phase{job="kube-state-metrics", persistentvolume="pvc-retain", phase="Released"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: EphemeralVolumeNotReclaimed
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: EphemeralVolumeNotReclaimed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              persistentvolume: pvc-stuck
+              phase: Released
+              storageclass: qnap-iscsi-ephemeral
+            exp_annotations:
+              summary: "qnap-iscsi-ephemeral PV pvc-stuck has been Released for over 15m."
+              description: "Trident did not delete this per-pod volume, so its LUN and iSCSI target are still on the QNAP. `kubectl describe pv pvc-stuck` (events) and Trident's controller log (`{service_name=~\"trident.*\"} |= \"pvc-stuck\"` in Loki). Retire it through Trident, never on the QNAP alone: clusters/olympus/qnap-storage/README.md, \"Runbook: retire a Retain volume\" (the PV already has reclaim policy Delete; once the cause is fixed, delete the PV or use `tridentctl delete volume`)."
