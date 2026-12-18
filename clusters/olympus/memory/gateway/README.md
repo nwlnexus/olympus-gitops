@@ -104,7 +104,7 @@ tunnel rule exists, and every egress destination is listed with its evidence) ->
    (`--id memory-<host, lower-case> --common-name <client id> --scopes ''`), and the owner's `access_sso` row for claude.ai
    with the default scopes `read,write` only (no forget, no admin; F11).
 5. nix-darwin-hm: hosts that need the public path set `d.memory.mode = "public"` or `d.memory.fallback = true`
-   and switch (fetch-secrets reads `op://Dev/memory-access-tokens/<host>-id|secret`).
+   and switch (fetch-secrets reads `<1Password item>` fields for the host id and secret).
 
 ### Verification (the #571 / #736 Done-when checks)
 

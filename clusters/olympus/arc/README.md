@@ -335,7 +335,7 @@ following is in this repo; all must be done (and the probes re-run) before `maxR
    `eviction-hard=memory.available<1Gi,nodefs.available<10%,imagefs.available<10%`.
 4. **UniFi gateway.** The gateway's management UI is reachable from pods through its
    WAN IP (dynamic, so no NetworkPolicy exception is possible). Add a UniFi firewall
-   rule dropping traffic from node IPs 192.168.253.7, .8, .9 and .14 to the gateway's
+   rule dropping traffic from the node LAN IPs to the gateway's
    own addresses on 22/80/443/8443.
 
 Re-run after those are in place, from a pod with the runner profile (see the PR
@@ -665,7 +665,7 @@ policy that gives them port 53;
 | `olympus-knowledge` | canary, olympus-gitops#321 | egress proxy, LiteLLM, otel collector |
 | `olympus-linux`, `olympus-gate` | olympus-gitops#327 | egress proxy only (their policies reach nothing else in the cluster) |
 | `olympus-arm64` | #331 | egress proxy only (the Mac VMs reach the alias address like any node) |
-| `olympus-kvm` | #332 | egress proxy, LiteLLM, otel collector, memory gateway (alias `memory-gateway-ci-alias`, 10.43.0.23) |
+| `olympus-kvm` | #332 | egress proxy, LiteLLM, otel collector, memory gateway (alias `memory-gateway-ci-alias`, <cluster service IP>) |
 
 Every set has the label, so the policy `egress-dns` (CoreDNS on port 53 for unlabelled pods) was removed
 (olympus-sdk#809); no arc-runners policy allows port 53.
@@ -675,7 +675,7 @@ there), and no policy lets them reach port 53. The in-cluster names they use are
 fixed-address Services in `../ci-aliases/` (Flux Kustomization `ci-aliases`, no `dependsOn` either way);
 public names are resolved by the proxy.
 
-- **Adding a target**: add a Service to `../ci-aliases/services.yaml` (free address in 10.43.0.1-10.43.1.0,
+- **Adding a target**: add a Service to `../ci-aliases/services.yaml` (free address in <service CIDR range>,
   check `kubectl get svc -A`), the `hostAliases` entry with all three name forms, and the egress policy.
   `.github/scripts/check-ci-aliases.py` (validate workflow) compares address, selector and ports, checks
   that the pinned chart renders the fields, and that no policy gives these pods port 53.
