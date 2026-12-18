@@ -4,7 +4,7 @@ The cluster's only LLM routing layer (spec decision H9; owner scope change 2026-
 Clients call capability aliases; each alias goes to the A9; only `coder-light` falls back to data-hub (olympus-sdk#701 removed the
 data-hub 27B fallbacks: they served 0 requests in 7 days).
 
-| Alias | Primary: A9 (`100.89.177.55`) | Fallback: data-hub (`100.95.232.41`) | Clients |
+| Alias | Primary: A9 (`<a9 tailnet IP>`) | Fallback: data-hub (`<data-hub tailnet IP>`) | Clients |
 |---|---|---|---|
 | `memory-extract` | `:8081` qwen3.6-27b | none | memory workers |
 | `coder-heavy` | `:8085` qwen3.6-27b-coder (own process, 64k) | none | #197 executor (olympus-kvm runners; key pending, #642), code-knowledge job (olympus-knowledge runner, #852) |
