@@ -10,9 +10,9 @@ There is exactly **one** gitops-managed cluster. Flux syncs the single repo path
 
 | Name | Role |
 |------|------|
-| **compute-hub** | The only gitops-managed cluster. k3s, 9 nodes: five control-plane/etcd servers (`onode-030c31`, `onode-0312ce`, `onode-0314ac`, plus `onode-062caa` and `onode-0636e4`, which are tainted `olympus.io/role=agent-services`), the amd64 worker `naraka-01`, and three arm64 VM workers (`data-hub-vm`, `mmini-01-vm`, `mmini-02-vm`, tainted `olympus.io/arch=arm64`). Read the live set with `kubectl --context compute-hub get nodes` rather than trusting this line. Everything under `clusters/olympus/` reconciles here. |
-| **QNAP** | Out-of-band **by design** — NOT in gitops. Provides iSCSI (Trident, StorageClass `qnap-iscsi`) to compute-hub. |
-| **data-hub** | A **host only** (Mac Studio, formerly named `ai-hub`) — **not a cluster**. The fallback inference node: Ollama is retired, primary inference is the cluster LiteLLM (`clusters/olympus/inference/`) routing to llama-server on the A9 host (`100.89.177.55`), and data-hub runs a llama-server twin on `100.95.232.41:8082` that only `coder-light` falls back to (tailnet IPs — name-independent), plus a macOS CI runner; a temporary Postgres :5432 remains until WS9 of olympus-sdk#444. The old data tier (Redis, ClickHouse, Kafka) is retired. Its old OrbStack/Colima k3s was retired long ago. Manifests referencing `data-hub` point at these host services (short name resolved by CoreDNS in `tailscale-dns/`) and are correct — do not treat data-hub as a cluster. 1Password items `ai-hub-data-services` / `ai-hub-secrets` keep their legacy names; they are item titles, not hostnames. |
+| **compute-hub** | The only gitops-managed cluster: k3s with five control-plane/etcd servers (two tainted `olympus.io/role=agent-services`), one amd64 worker and three arm64 VM workers (tainted `olympus.io/arch=arm64`). Read the live node set with `kubectl get nodes` rather than trusting a list here. Everything under `clusters/olympus/` reconciles here. |
+| **QNAP** | Out-of-band **by design**, NOT in gitops. Provides iSCSI (Trident, StorageClass `qnap-iscsi`) to compute-hub. |
+| **data-hub** | A **host only** (Mac Studio, formerly named `ai-hub`), **not a cluster**. It is the fallback inference node (a llama-server twin that only `coder-light` falls back to) and runs a macOS CI runner. Primary inference is the cluster LiteLLM (`clusters/olympus/inference/`) routing to llama-server on the A9 host. Ollama and the old data tier (Redis, ClickHouse, Kafka) are retired, and the memory database no longer runs on data-hub. Manifests referencing `data-hub` point at these host services (short name resolved by CoreDNS in `tailscale-dns/`) and are correct: do not treat data-hub as a cluster. Addresses and 1Password item paths are in the private suite reference in olympus-sdk (`docs/reference/suite-private-reference.md`). |
 | ~~management-hub~~ | Retired (dead context). |
 
 ## Repository Structure
@@ -66,8 +66,7 @@ When adding a new app: check what it needs (secrets? certs? storage?) and set `d
 1. Create `clusters/olympus/<app>/` with at minimum: `kustomization.yaml`, `namespace.yaml`, `helmrepository.yaml`, `helmrelease.yaml`
 2. Add `clusters/olympus/flux-kustomizations/<app>.yaml` (Flux Kustomization CRD) with appropriate `dependsOn`
 3. Add the new flux-kustomization to `clusters/olympus/kustomization.yaml`
-4. Commit and push — Flux reconciles automatically (or use `flux reconcile` to trigger immediately)
-5. To merge (the Flux deploy) without a merge command, label the PR `automerge` (`gh pr edit <n> --add-label automerge`) and `.github/workflows/automerge.yml` squash-merges it once the base branch's required checks pass (GitHub App credentials: olympus-sdk#576)
+4. Open a PR; changes go by PR, never a direct push to `main`. Label it `automerge`: `.github/workflows/automerge.yml` squash-merges it once the required checks are green, and Flux then reconciles automatically (or use `flux reconcile` to trigger immediately)
 
 ## Secrets Pattern
 
@@ -132,14 +131,13 @@ olympus-owned TXT registry entry so external-dns only touches records it owns.
 
 App path: `clusters/olympus/codebase-brain/` (depends on `argo-workflows`, `argo-events`).
 
-- Webhook: `https://brain-events.nwlnexus.net/push`
+- Webhook: the Argo Events push endpoint behind the tunnel (see `codebase-brain/README.md`)
 - Job image: `ghcr.io/nwlnexus/codebase-brain:<sha>` (pinned in `workflowtemplate.yaml`)
-- Secrets: 1Password Dev → ExternalSecrets (see `codebase-brain/README.md`); Job `GH_TOKEN`
-  is minted per Workflow from GitHub App item `codebase-docs-pipeline-gh-app`
+- Secrets: ExternalSecrets (see `codebase-brain/README.md`); the Job `GH_TOKEN` is minted per Workflow from a GitHub App (item path in the private suite reference)
 - Allowlist: personal `nwlnexus` repos only (mirrors nix-darwin-hm `repos.toml` `[groups.personal]`)
 - Brain PRs on `second-brain` must never auto-merge
 
-kubectl context for this cluster is `olympus` (AGENTS topology name: compute-hub).
+The kube-context for this cluster is `compute-hub`.
 
 ## Flux (self-managed)
 
@@ -168,3 +166,7 @@ olympus-infra `k3s` role (its install task is `creates:`-guarded and never upgra
 ## GitNexus
 
 This repo has no GitNexus index on purpose: it is Kubernetes YAML, Flux objects and SQL with almost no code symbols (an index-only build on 2026-11-08 found 2 functions), so impact and detect_changes have nothing to analyse (olympus-sdk#836).
+
+## Memory database
+
+The memory database runs on the CloudNativePG `Cluster/memory-pg` (`clusters/olympus/memory/memory-pg.yaml`, two synchronous instances). The `postgres` Service in `memory` selects its primary. `StatefulSet/postgres` is retired (`replicas: 0`, its PVC kept for a rollback window) and its removal is tracked in `clusters/olympus/memory/README.md`. Nothing on data-hub serves the memory database.
